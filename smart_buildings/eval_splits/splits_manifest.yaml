@@ -1,0 +1,164 @@
+holdout_gen:
+- building: building_holdout_0701
+  weather: fairbanks_h1
+  station: fairbanks
+  start_timestamp: 2023-01-19 06:00
+  zones: 32
+  ahus: 4
+  floors: 2
+  facade_u: 1.354
+  env_cap_MJ: 1.171
+- building: building_holdout_0704
+  weather: minneapolis_h1
+  station: minneapolis
+  start_timestamp: 2023-02-01 06:00
+  zones: 30
+  ahus: 4
+  floors: 4
+  facade_u: 1.806
+  env_cap_MJ: 1.867
+- building: building_holdout_0705
+  weather: phoenix_h1
+  station: phoenix
+  start_timestamp: 2023-06-22 06:00
+  zones: 36
+  ahus: 7
+  floors: 3
+  facade_u: 1.219
+  env_cap_MJ: 0.491
+- building: building_holdout_0710
+  weather: denver_h1
+  station: denver
+  start_timestamp: 2023-03-18 06:00
+  zones: 44
+  ahus: 5
+  floors: 4
+  facade_u: 1.867
+  env_cap_MJ: 0.592
+- building: building_holdout_0701
+  weather: atlanta_h1
+  station: atlanta
+  start_timestamp: 2023-05-05 06:00
+  zones: 32
+  ahus: 4
+  floors: 2
+  facade_u: 1.354
+  env_cap_MJ: 1.171
+- building: building_holdout_0704
+  weather: singapore_h1
+  station: singapore
+  start_timestamp: 2023-05-18 06:00
+  zones: 30
+  ahus: 4
+  floors: 4
+  facade_u: 1.806
+  env_cap_MJ: 1.867
+- building: building_holdout_0705
+  weather: minneapolis_h2
+  station: minneapolis
+  start_timestamp: 2023-10-10 06:00
+  zones: 36
+  ahus: 7
+  floors: 3
+  facade_u: 1.219
+  env_cap_MJ: 0.491
+- building: building_holdout_0710
+  weather: phoenix_h2
+  station: phoenix
+  start_timestamp: 2023-08-08 06:00
+  zones: 44
+  ahus: 5
+  floors: 4
+  facade_u: 1.867
+  env_cap_MJ: 0.592
+- building: building_holdout_0701
+  weather: fairbanks_h2
+  station: fairbanks
+  start_timestamp: 2023-09-28 06:00
+  zones: 32
+  ahus: 4
+  floors: 2
+  facade_u: 1.354
+  env_cap_MJ: 1.171
+- building: building_holdout_0704
+  weather: denver_h2
+  station: denver
+  start_timestamp: 2023-11-18 06:00
+  zones: 30
+  ahus: 4
+  floors: 4
+  facade_u: 1.806
+  env_cap_MJ: 1.867
+- building: building_holdout_0705
+  weather: atlanta_h2
+  station: atlanta
+  start_timestamp: 2023-07-26 06:00
+  zones: 36
+  ahus: 7
+  floors: 3
+  facade_u: 1.219
+  env_cap_MJ: 0.491
+- building: building_holdout_0710
+  weather: singapore_h2
+  station: singapore
+  start_timestamp: 2023-09-21 06:00
+  zones: 44
+  ahus: 5
+  floors: 4
+  facade_u: 1.867
+  env_cap_MJ: 0.592
+stress_gen:
+- building: building_stress_0901
+  weather: fairbanks_s1
+  station: fairbanks
+  start_timestamp: 2023-01-25 06:00
+  zones: 98
+  ahus: 10
+  floors: 3
+  facade_u: 1.241
+  env_cap_MJ: 0.876
+- building: building_stress_0902
+  weather: minneapolis_s1
+  station: minneapolis
+  start_timestamp: 2023-01-22 06:00
+  zones: 80
+  ahus: 8
+  floors: 4
+  facade_u: 1.861
+  env_cap_MJ: 0.522
+- building: building_stress_0905
+  weather: denver_s1
+  station: denver
+  start_timestamp: 2023-01-27 06:00
+  zones: 72
+  ahus: 8
+  floors: 4
+  facade_u: 1.506
+  env_cap_MJ: 1.759
+- building: building_stress_0901
+  weather: fairbanks_s2
+  station: fairbanks
+  start_timestamp: 2023-11-15 06:00
+  zones: 98
+  ahus: 10
+  floors: 3
+  facade_u: 1.241
+  env_cap_MJ: 0.876
+- building: building_stress_0902
+  weather: minneapolis_s2
+  station: minneapolis
+  start_timestamp: 2023-11-25 06:00
+  zones: 80
+  ahus: 8
+  floors: 4
+  facade_u: 1.861
+  env_cap_MJ: 0.522
+- building: building_stress_0905
+  weather: phoenix_s1
+  station: phoenix
+  start_timestamp: 2023-07-05 06:00
+  zones: 72
+  ahus: 8
+  floors: 4
+  facade_u: 1.506
+  env_cap_MJ: 1.759

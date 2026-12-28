@@ -1,0 +1,25 @@
+name: building_stress_0905
+seed: 905
+floor_plan:
+  width: 484
+  height: 357
+  num_floors: 4
+  min_room_size: 45
+  max_room_size: 60
+  building_shape: composite
+  shape_ratio: 0.28278439682981676
+  composite_coverage: 0.7276762025646335
+  composite_style: architectural
+ahu:
+  num_ahus: 7
+simulation:
+  start_timestamp: 2023-07-10 06:00
+  num_days_in_episode: 30
+  occupants_per_zone: 1
+materials:
+  exterior_cv_conductivity: 0.2739
+  exterior_cv_density: 1894.4609
+  interior_mass_cv_density: 10.5732
+  interior_wall_cv_conductivity: 0.5787
+  interior_wall_cv_density: 204.5513
+  exterior_cv_heat_capacity: 928.7096

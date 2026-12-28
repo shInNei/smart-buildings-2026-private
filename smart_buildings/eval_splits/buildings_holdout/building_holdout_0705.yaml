@@ -1,0 +1,25 @@
+name: building_holdout_0705
+seed: 705
+floor_plan:
+  width: 331
+  height: 247
+  num_floors: 3
+  min_room_size: 39
+  max_room_size: 55
+  building_shape: composite
+  shape_ratio: 0.3318196563236749
+  composite_coverage: 0.7101424429146054
+  composite_style: architectural
+ahu:
+  num_ahus: 7
+simulation:
+  start_timestamp: 2023-07-10 06:00
+  num_days_in_episode: 30
+  occupants_per_zone: 1
+materials:
+  exterior_cv_conductivity: 0.1918
+  exterior_cv_density: 497.1161
+  interior_mass_cv_density: 15.4512
+  interior_wall_cv_conductivity: 0.5054
+  interior_wall_cv_density: 515.3184
+  exterior_cv_heat_capacity: 987.2009
