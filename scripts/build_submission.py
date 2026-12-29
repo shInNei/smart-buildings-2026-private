@@ -31,6 +31,7 @@ DEFAULT_OUT_DIR = PROJECT_ROOT / "submissions"
 VARIANT_CLASS = {
     "v1_base": "V1BasePolicy",
     "v1_analytic": "V1AnalyticPolicy",
+    "v2_slab65_cool": "V2Slab65CoolPolicy",
     "v1_full": "V1FullPolicy",
 }
 
@@ -103,6 +104,22 @@ class V1AnalyticPolicy(SmartBasePolicy):
 
     def __init__(self, building_meta_data: Mapping[str, Any], action_spec: Any) -> None:
         super().__init__(building_meta_data, action_spec, use_jump_tracker=True)
+
+
+class V2Slab65CoolPolicy(SmartBasePolicy):
+    """v2_slab65_cool: exp_tz + prestart_slab_weight=0.65 + use_cool_prestart_v2."""
+
+    name = "v2_slab65_cool"
+
+    def __init__(self, building_meta_data: Mapping[str, Any], action_spec: Any) -> None:
+        super().__init__(
+            building_meta_data,
+            action_spec,
+            use_jump_tracker=True,
+            fix_tz_and_flow_norm=True,
+            prestart_slab_weight=0.65,
+            use_cool_prestart_v2=True,
+        )
 '''
 
 

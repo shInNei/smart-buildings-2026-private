@@ -48,6 +48,7 @@ from smart_buildings.policies.v1_hml import (
     ExpPrestartSlab65Policy,
     ExpTzPolicy,
     V1AnalyticPolicy,
+    V2Slab65CoolPolicy,
     _assign_jump_exact,
 )
 
@@ -55,6 +56,7 @@ POLICY_CLASSES = {
     "v1_analytic": V1AnalyticPolicy,
     "exp_tz": ExpTzPolicy,
     "exp_prestart_slab65": ExpPrestartSlab65Policy,
+    "v2_slab65_cool": V2Slab65CoolPolicy,
     "exp_aft_confirm_v2": ExpAftConfirmV2Policy,
     "exp_arx_jump": ExpArxJumpPolicy,
 }

@@ -331,6 +331,8 @@ class DigitalTwinJumpTracker:
         use_occ_v2: bool = False,
         use_aft_confirm_v2: bool = False,
         use_arx_jump: bool = False,
+        use_arx_blend: bool = False,
+        require_calibrated_fit: bool = False,
         dqrh_taint_thr: float = 250.0,
     ) -> None:
         self.V = V
@@ -345,6 +347,8 @@ class DigitalTwinJumpTracker:
         self.use_occ_v2 = bool(use_occ_v2)
         self.use_aft_confirm_v2 = bool(use_aft_confirm_v2 or use_occ_v2)
         self.use_arx_jump = bool(use_arx_jump)
+        self.use_arx_blend = bool(use_arx_blend)
+        self.require_calibrated_fit = bool(require_calibrated_fit)
         self.dqrh_taint_thr = float(1200.0 if (use_occ_v2 and dqrh_taint_thr == 250.0) else dqrh_taint_thr)
         self.Ca_dt = (C_AIR_PER_M2 * area_m2) / DT_SEC
         self.reset()
@@ -487,7 +491,7 @@ class DigitalTwinJumpTracker:
         inv_sd = 1.0 / sd
         G_s = (self._arx_XtX * inv_sd[:, None]) * inv_sd[None, :]
         b_s = self._arx_Xty * inv_sd
-        lam = max(250.0, 0.025 * n_r)
+        lam = max(600.0, 0.06 * n_r) if self.use_arx_blend else max(250.0, 0.025 * n_r)
         try:
             w_s = np.linalg.solve(G_s + lam * np.eye(self._arx_dim, dtype=np.float64), b_s)
             w = w_s * inv_sd
@@ -810,7 +814,14 @@ class DigitalTwinJumpTracker:
     ) -> np.ndarray:
         dQ = self._clean_dQ(Q_now, Q_prev, cm_now, cm_prev)
         if self.use_arx_jump and self._arx_active and X_arx is not None:
-            corr = np.clip(X_arx @ self._arx_w, -180.0, 180.0)
+            if self.use_arx_blend:
+                alpha = float(np.clip((self._arx_n_steps - 250) / 350.0, 0.0, 1.0))
+                X_w = self._detrend_features_step(dT_now, dT_jump, dQrh_jump, d_nbr)
+                corr_w = np.clip(X_w @ self.w_lin, -80.0, 80.0)
+                corr_a = np.clip(X_arx @ self._arx_w, -120.0, 120.0)
+                corr = (1.0 - alpha) * corr_w + alpha * corr_a
+            else:
+                corr = np.clip(X_arx @ self._arx_w, -180.0, 180.0)
         else:
             X = self._detrend_features_step(dT_now, dT_jump, dQrh_jump, d_nbr)
             corr = np.clip(X @ self.w_lin, -80.0, 80.0)
@@ -1218,7 +1229,8 @@ class DigitalTwinJumpTracker:
         if comfort_now and (hour >= 13.0):
             if N_now == 0 and self.n_peak_today > 0:
                 return np.ones(self.V, dtype=bool)
-            if self.fit1_done and (not self.aft_arr_seen) and (self.pending_dN <= 0):
+            fit_calibrated = (not self.require_calibrated_fit) or self.fit2_done or (self.fit1_step >= 180)
+            if fit_calibrated and self.fit1_done and (not self.aft_arr_seen) and (self.pending_dN <= 0):
                 return (self.n_est == 0) & (~self.taint_morn) & (~self.taint_aft)
         return np.zeros(self.V, dtype=bool)
 
@@ -1299,6 +1311,8 @@ class SmartBasePolicy:
         use_occ_v2: bool = False,
         use_aft_confirm_v2: bool = False,
         use_arx_jump: bool = False,
+        use_arx_blend: bool = False,
+        require_calibrated_fit: bool = False,
         dqrh_taint_thr: float = 250.0,
     ) -> None:
         self.meta = building_meta_data
@@ -1318,6 +1332,8 @@ class SmartBasePolicy:
         self.use_occ_v2 = bool(use_occ_v2)
         self.use_aft_confirm_v2 = bool(use_aft_confirm_v2)
         self.use_arx_jump = bool(use_arx_jump)
+        self.use_arx_blend = bool(use_arx_blend)
+        self.require_calibrated_fit = bool(require_calibrated_fit)
         self.dqrh_taint_thr = float(dqrh_taint_thr)
         self.n_disc = int(building_meta_data["n_discrete_action"])
         self.n_cont = int(building_meta_data["n_continuous_action"])
@@ -1460,6 +1476,8 @@ class SmartBasePolicy:
                 use_occ_v2=self.use_occ_v2,
                 use_aft_confirm_v2=self.use_aft_confirm_v2,
                 use_arx_jump=self.use_arx_jump,
+                use_arx_blend=self.use_arx_blend,
+                require_calibrated_fit=self.require_calibrated_fit,
                 dqrh_taint_thr=self.dqrh_taint_thr,
             )
         else:
@@ -3680,6 +3698,60 @@ class ExpPrecoolMpcPolicy(SmartBasePolicy):
             prestart_slab_weight=0.65,
             use_cool_prestart_v2=True,
             precool_mode="mpc",
+        )
+
+
+class V2CoolFixPolicy(SmartBasePolicy):
+    """v2_cool_fix: v2_slab65_cool + require overnight calibration (fit2 or fit1_step>=180) before individual-zone release."""
+
+    name = "v2_cool_fix"
+
+    def __init__(self, building_meta_data: Mapping[str, Any], action_spec: Any) -> None:
+        super().__init__(
+            building_meta_data,
+            action_spec,
+            use_jump_tracker=True,
+            fix_tz_and_flow_norm=True,
+            prestart_slab_weight=0.65,
+            use_cool_prestart_v2=True,
+            require_calibrated_fit=True,
+        )
+
+
+class ExpArxBlendPolicy(SmartBasePolicy):
+    """exp_arx_blend: v2_cool_fix + smooth w_lin->ARX warm-up blend (alpha=clip((n-250)/350,0,1)) & stronger L2."""
+
+    name = "exp_arx_blend"
+
+    def __init__(self, building_meta_data: Mapping[str, Any], action_spec: Any) -> None:
+        super().__init__(
+            building_meta_data,
+            action_spec,
+            use_jump_tracker=True,
+            fix_tz_and_flow_norm=True,
+            prestart_slab_weight=0.65,
+            use_cool_prestart_v2=True,
+            require_calibrated_fit=True,
+            use_arx_jump=True,
+            use_arx_blend=True,
+        )
+
+
+class V2ArxBlendPolicy(SmartBasePolicy):
+    """v2_arx_blend: v2_slab65_cool + smooth w_lin->ARX warm-up blend (without blunt Day-1 ban)."""
+
+    name = "v2_arx_blend"
+
+    def __init__(self, building_meta_data: Mapping[str, Any], action_spec: Any) -> None:
+        super().__init__(
+            building_meta_data,
+            action_spec,
+            use_jump_tracker=True,
+            fix_tz_and_flow_norm=True,
+            prestart_slab_weight=0.65,
+            use_cool_prestart_v2=True,
+            use_arx_jump=True,
+            use_arx_blend=True,
         )
 
 

@@ -50,8 +50,22 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from smart_buildings import evaluate
+from smart_buildings.policies.rom_mpc import (
+    RomMpcArrivals0Policy,
+    RomMpcFixAirPolicy,
+    RomMpcFixBandPolicy,
+    RomMpcFixBiasPolicy,
+    RomMpcFixGasPolicy,
+    RomMpcFixRebuildPolicy,
+    RomMpcHedge025Policy,
+    RomMpcHedge050Policy,
+    RomMpcTheta4Policy,
+    RomMpcV5CleanPolicy,
+    RomMpcV6CleanPolicy,
+)
 from smart_buildings.policies.v1_hml import (
     ExpAftConfirmV2Policy,
+    ExpArxBlendPolicy,
     ExpArxJumpPolicy,
     ExpCoastMarginPolicy,
     ExpCoastOnlyPolicy,
@@ -69,10 +83,12 @@ from smart_buildings.policies.v1_hml import (
     V1AnalyticPolicy,
     V1BasePolicy,
     V1FullPolicy,
+    V2ArxBlendPolicy,
+    V2ComboPolicy,
+    V2CoolFixPolicy,
     V2Slab55Policy,
     V2Slab65AsymPolicy,
     V2Slab65CoolPolicy,
-    V2ComboPolicy,
 )
 
 KAGGLE_EPISODE_STEPS = 8641
@@ -108,6 +124,20 @@ EXTRA_POLICY_MAP: dict[str, type[Any]] = {
     "exp_precool_mid": ExpPrecoolMidPolicy,
     "exp_precool_offpeak": ExpPrecoolOffpeakPolicy,
     "exp_precool_mpc": ExpPrecoolMpcPolicy,
+    "v2_cool_fix": V2CoolFixPolicy,
+    "exp_arx_blend": ExpArxBlendPolicy,
+    "v2_arx_blend": V2ArxBlendPolicy,
+    "rom_mpc_v5_clean": RomMpcV5CleanPolicy,
+    "rom_mpc_fix_rebuild": RomMpcFixRebuildPolicy,
+    "rom_mpc_fix_bias": RomMpcFixBiasPolicy,
+    "rom_mpc_fix_air": RomMpcFixAirPolicy,
+    "rom_mpc_fix_band": RomMpcFixBandPolicy,
+    "rom_mpc_fix_gas": RomMpcFixGasPolicy,
+    "rom_mpc_v6_clean": RomMpcV6CleanPolicy,
+    "rom_mpc_hedge_050": RomMpcHedge050Policy,
+    "rom_mpc_hedge_025": RomMpcHedge025Policy,
+    "rom_mpc_theta_4": RomMpcTheta4Policy,
+    "rom_mpc_arrivals_0": RomMpcArrivals0Policy,
 }
 
 SPLIT_DIRS: dict[str, Path] = {
