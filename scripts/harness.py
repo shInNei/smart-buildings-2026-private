@@ -52,6 +52,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from smart_buildings import evaluate
 from smart_buildings.policies.rom_mpc import (
     RomMpcArrivals0Policy,
+    RomMpcFinePrePolicy,
     RomMpcFixAirPolicy,
     RomMpcFixBandPolicy,
     RomMpcFixBiasPolicy,
@@ -68,6 +69,9 @@ from smart_buildings.policies.rom_mpc import (
     RomMpcRecL4B2Policy,
     RomMpcRecL5B1Policy,
     RomMpcTheta4Policy,
+    RomMpcUnlockComboPolicy,
+    RomMpcUnlockJitterPolicy,
+    RomMpcUnlockOccPolicy,
     RomMpcV5CleanPolicy,
     RomMpcV6CleanPolicy,
 )
@@ -154,6 +158,10 @@ EXTRA_POLICY_MAP: dict[str, type[Any]] = {
     "rom_mpc_rec_L5_b1": RomMpcRecL5B1Policy,
     "rom_mpc_rec_L3_b3": RomMpcRecL3B3Policy,
     "rom_mpc_rec_L4_b2": RomMpcRecL4B2Policy,
+    "rom_mpc_unlock_occ": RomMpcUnlockOccPolicy,
+    "rom_mpc_unlock_jitter": RomMpcUnlockJitterPolicy,
+    "rom_mpc_fine_pre": RomMpcFinePrePolicy,
+    "rom_mpc_unlock_combo": RomMpcUnlockComboPolicy,
 }
 
 SPLIT_DIRS: dict[str, Path] = {

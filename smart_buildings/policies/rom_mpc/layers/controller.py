@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         adam_decay_occ=1.,adam_lr_mult=1.,adam_jitter=0.,fine_prestart=False)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -65,7 +66,7 @@ class Controller:
             g=Geometry(np.asarray(md['floor_plan']),np.asarray(md['zone_map'])); gm=np.sqrt(LO*HI); corner=lambda q:gm*(HI/LO)**(q*.38)
             b=ParamBasis(g,[corner(-1.),corner(1.)],(1.,.1,.01),tol=3e-4); b.slim()
             s.F=Filter(b,Z,na,FMAX,np.array([no(z)-1 for z in s.zones]))
-        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
+        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.prev_replan_occ=None; s.unlock_count=0; s.max_J=0; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
         if cached is not None or getattr(b,'longest',0.)<15.: s.F.plan=(np.asarray(md['floor_plan']),np.asarray(md['zone_map']))      # the refinement runs inside ordinary steps (60 s limit): only where its longest uninterrupted portion is short on this machine
     # ---- calendar, people and weather
     def _refresh_weights(s):
@@ -176,8 +177,12 @@ class Controller:
     def replan(s,x,toa,wat,k):
         """plan from the start of step k with zone state x; k is the present step, or the next one when the plan is made in the background"""
         M=s.M; cfg=s.cfg; nz=s.nz; na=s.na; t=[k]; f32=lambda a:np.ascontiguousarray(a,dtype=np.float32); old=s.plan; s.plan=None; s.pk=k; s.planned_ver=s.ver
-        while t[-1]<k+cfg['horizon']: o=t[-1]-k; z=1 if o<6 else 3 if o<36 else 6 if o<84 else 12 if o<144 else 24; t.append(((t[-1]+s.first)//z+1)*z-s.first)      # blocks follow the clock and grow with the distance
+        while t[-1]<k+cfg['horizon']:
+            o=t[-1]-k; z=1 if o<6 else 3 if o<36 else 6 if o<84 else 12 if o<144 else 24
+            if cfg['fine_prestart'] and s.work[t[-1]] and 2.<=s.hour[t[-1]]<6.5: z=min(z,3)
+            t.append(((t[-1]+s.first)//z+1)*z-s.first)      # blocks follow the clock and grow with the distance
         t=np.array(t); i=np.arange(k+1,t[-1]); c=s.office; t=np.union1d(t,i[(c[i]&~c[i+1])|(c[i]&~c[i-1])]); n=np.diff(t); b=n.astype(float); J=len(b); step=np.arange(k,t[-1]); mean=lambda a:(np.add.reduceat(a,t[:-1]-k,0).T/b).T
+        if J>s.max_J: s.max_J=J
         if cfg['recourse']:
             Lo,Hi,w_lo,w_hi,wq_lo,wq_hi=s.band_recourse(step+1)
             if not (w_lo.any() or w_hi.any() or wq_lo.any() or wq_hi.any()): return
@@ -193,6 +198,14 @@ class Controller:
         out=mean(s.forecast(step)); heat=mean(s.gains(step)); wE=mean(s.wE[step+1]); wG=mean(s.wG[step+1])
         mid=.5*(t[1:]+t[:-1]); Q=np.zeros((J,nz)); mo=ve=np.zeros((J,nz),np.float32); go=(cfg['cold'],cfg['lr_cold'],.03,0)
         if old is not None: i=np.clip(np.searchsorted(old[1],mid,side='right')-1,0,len(old[0])-1); Q=old[0][i]; mo,ve=s.mom[0][i],s.mom[1][i]; go=(cfg['warm'],cfg['lr'],cfg['lr_end'],100000)
+        c_cur=float(s.F.cnt[-1]) if s.F.cnt else 0.; n_cur_sum=float(s.n.sum())
+        occ_inc=s.prev_replan_occ is not None and (c_cur>s.prev_replan_occ[0]+.5 or n_cur_sum>s.prev_replan_occ[1]+.5)
+        s.prev_replan_occ=(c_cur,n_cur_sum)
+        unlock_now=old is not None and occ_inc and s.work[k] and 5.5<=s.hour[k]<13. and (cfg['adam_decay_occ']<1. or cfg['adam_lr_mult']!=1. or cfg['adam_jitter']>0.)
+        if unlock_now:
+            s.unlock_count+=1
+            mo=mo*np.float32(cfg['adam_decay_occ']); ve=ve*np.float32(cfg['adam_decay_occ'])
+            go=(go[0],go[1]*cfg['adam_lr_mult'],go[2],0 if cfg['adam_decay_occ']==0. else go[3])
         if np.abs(s.red[2]@f32(s.red[0].T@x)-M.se@x).max()>.02: s.red=shrink(M,x); s.renew+=1      # the small model of the planner no longer holds the present state
         V,lr,se,ap,uq,am=s.red; l1=1/(1+lr); lb=f32(l1**b[:,None]); geo=f32((1-l1**b[:,None])/np.maximum(lr,1e-9)); xr=f32(V.T@x)
         water=np.minimum(349.,wat+HEATUP*np.maximum(mid-s.known-1,0))
@@ -201,11 +214,15 @@ class Controller:
             air=.7*np.maximum(T_blk,250.)+.3*out
             rho_vec=f32(np.maximum((TD-.7*COLD-.3*out)/(TD-COLD),1.))
             qcap=reheat_limit(water,air)
+            if unlock_now and cfg['adam_jitter']>0.:
+                rng=np.random.default_rng(100003+k); q_sc=np.maximum(np.abs(Q),(s.area*60.)[None,:]); Q=np.minimum(Q+rng.normal(0.,cfg['adam_jitter'],Q.shape)*q_sc,qcap[:,None])
             Q,T,_,mu,own,mo,ve=optimise(xr,lb,geo,se,ap,uq,f32(np.outer(out,am)+heat@uq),f32(Q),out,wE,wG,W,Lo,Hi,M.zahu,na,b,go[0],qcap,go[1],s.area*60.,mo,ve,go[3],np.full(J,cfg['run']),4,go[2],rho_vec=rho_vec,W_hi=W_hi,Wq_lo=Wq_lo,Wq_hi=Wq_hi)
         else:
             rho=(TD-.7*COLD-.3*toa)/(TD-COLD); ah=f32(rho*uq-(rho-1)*ap) if rho>1 else ap        # reheat spreads over the zone, supply air cools at the diffusers
             air=.7*max((se@xr).mean(),289.)+.3*out        # what the coils can bring with water that warms up as fast as it can
             qcap=reheat_limit(water,air)
+            if unlock_now and cfg['adam_jitter']>0.:
+                rng=np.random.default_rng(100003+k); q_sc=np.maximum(np.abs(Q),(s.area*60.)[None,:]); Q=np.minimum(Q+rng.normal(0.,cfg['adam_jitter'],Q.shape)*q_sc,qcap[:,None])
             Q,T,_,mu,own,mo,ve=optimise(xr,lb,geo,se,ap,ah,f32(np.outer(out,am)+heat@uq),f32(Q),out,wE,wG,W,Lo,Hi,M.zahu,na,b,go[0],qcap,go[1],s.area*60.,mo,ve,go[3],np.full(J,cfg['run']),4,go[2],W_hi=W_hi,Wq_lo=Wq_lo,Wq_hi=Wq_hi)
         s.mom=(mo,ve); s.air=air; s.plan=(Q,t,mu,own,T)
     def due(s,k): return k-s.pk>=(s.cfg['every'] if s.office[k:k+s.cfg['near']].any() else 12)

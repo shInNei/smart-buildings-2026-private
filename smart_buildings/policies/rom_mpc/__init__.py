@@ -98,6 +98,22 @@ class RomMpcRecL4B2Policy(RomMpcV5CleanPolicy):
     CFG_OVERRIDES = {"recourse": True, "rec_lag": 4.0, "rec_beta": 2.0, "rec_blend": 0.0}
 
 
+class RomMpcUnlockOccPolicy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "adam_decay_occ": 0.1, "adam_lr_mult": 2.0, "adam_jitter": 0.0}
+
+
+class RomMpcUnlockJitterPolicy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "adam_decay_occ": 0.0, "adam_lr_mult": 2.5, "adam_jitter": 0.05}
+
+
+class RomMpcFinePrePolicy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "fine_prestart": True}
+
+
+class RomMpcUnlockComboPolicy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "adam_decay_occ": 0.1, "adam_lr_mult": 2.0, "adam_jitter": 0.05, "fine_prestart": True}
+
+
 __all__ = [
     "Budget",
     "Guarded",
@@ -121,4 +137,8 @@ __all__ = [
     "RomMpcRecL5B1Policy",
     "RomMpcRecL3B3Policy",
     "RomMpcRecL4B2Policy",
+    "RomMpcUnlockOccPolicy",
+    "RomMpcUnlockJitterPolicy",
+    "RomMpcFinePrePolicy",
+    "RomMpcUnlockComboPolicy",
 ]
