@@ -94,7 +94,7 @@ def cost_grad(q,T,Tb,toa,wE,wG,qcap,rec,sat,gQ,gT,gR,f0,F,Tr):
     return c,Fm,(ST/air if air>1e-6 else Tr)
 
 @nb.njit(cache=True,fastmath=True,nogil=True)      # lets the simulator's connection run while a plan is made
-def descend(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,ptr,b,iters,qcap,lr0,sc,mo,ve,n0,f0,every,end,b1,b2,rho_vec):
+def descend(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,W_hi,Wq_lo,Wq_hi,Lo,Hi,ptr,b,iters,qcap,lr0,sc,mo,ve,n0,f0,every,end,b1,b2,rho_vec):
     """Adam on the block plan with the exact adjoint of the building model (see optimise)"""
     f=np.float32; J,nz=Q.shape; m=len(x0); na=len(ptr)-1; near=min(J,NEAR); half=f(.5); best=1e18; use_rho=len(rho_vec)==J
     X=np.empty((J,m),f); L=np.empty((J,m),f); GL=np.empty((J,m),f); gQ=np.zeros((J,nz),f); gT=np.zeros((J,nz),f); gC=np.zeros((near,nz),f); mu=np.zeros((J,nz),f); own=np.zeros((near,nz),f)
@@ -130,11 +130,18 @@ def descend(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,ptr,b,iters,qcap,lr0,sc,
                 gT[j,z]+=f(bj*(e1*gm[z]+(1-e1)*gr[z])); gQ[j,z]=f(bj*gq[z])
                 if j<near: gC[j,z]+=f(e1*bj*gm[z])      # a warmer zone takes up less heat from the same air: the equipment step counts that for its own step
                 if j>0: gT[j-1,z]+=f(bj*((1-e1)*gm[z]+e1*gr[z]))
-                if W[j,z]>0:        # comfort at the end of the block, rounded off over the first 0.04 K
+                if W[j,z]>0 or W_hi[j,z]>0 or Wq_lo[j,z]>0 or Wq_hi[j,z]>0:        # comfort at the end of the block, rounded off over the first 0.04 K (+ optional quadratic recourse)
                     for side in (-1.,1.):
                         d=Lo[j]-T[j,z] if side<0 else T[j,z]-Hi[j]
                         if d>0:
-                            c+=bj*W[j,z]*(d-.02 if d>.04 else d*d/.08); g=f(side*bj*W[j,z]*(1. if d>.04 else d/.04)); gT[j,z]+=g
+                            wl=W[j,z] if side<0 else W_hi[j,z]
+                            wq=Wq_lo[j,z] if side<0 else Wq_hi[j,z]
+                            g=f(0.)
+                            if wl>0:
+                                c+=bj*wl*(d-.02 if d>.04 else d*d/.08); g+=f(side*bj*wl*(1. if d>.04 else d/.04))
+                            if wq>0:
+                                c+=bj*.5*wq*d*d; g+=f(side*bj*wq*d)
+                            gT[j,z]+=g
                             if j<near: gC[j,z]+=g
         if c<best: best=c; Qb[:]=Q; Tb[:]=T
         S=gT@se
@@ -165,7 +172,7 @@ def descend(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,ptr,b,iters,qcap,lr0,sc,
                 Q[j,z]=min(n,qc)
     return Qb,Tb,best,mu,own,mo,ve
 
-def optimise(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,Z,na,b,iters,qcap,lr0,sc,mo,ve,n0,f0,every=4,end=.03,b1=.9,b2=.98,rho_vec=None):
+def optimise(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,Z,na,b,iters,qcap,lr0,sc,mo,ve,n0,f0,every=4,end=.03,b1=.9,b2=.98,rho_vec=None,W_hi=None,Wq_lo=None,Wq_hi=None):
     """minimise energy, carbon and comfort cost over the block plan Q with Adam and the exact adjoint.
     Building: x_{j+1}=lamb*x_j+geo*(F0[j]+ah'max(Q_j,0)+ap'min(Q_j,0)), zone temperatures T=se x. W[j,z]: comfort weight at the end of block j for the band Lo[j]..Hi[j].
     mo/ve: gradient averages of the previous plan (n0 iterations old), so that a warm start continues the descent instead of kicking every block by a full step.
@@ -173,5 +180,6 @@ def optimise(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,Z,na,b,iters,qcap,lr0,s
     blocks, the part of that price which comes from the block itself (its comfort limits and its airflow, which the equipment step sees with its own eyes); and the gradient averages"""
     o=np.argsort(Z,kind='stable'); i=np.argsort(o,kind='stable'); ptr=np.concatenate([[0],np.cumsum(np.bincount(Z,minlength=na))]).astype(np.int64); c=np.ascontiguousarray
     rv=np.empty(0,dtype=np.float32) if rho_vec is None else np.ascontiguousarray(rho_vec,dtype=np.float32)
-    Qb,Tb,best,mu,own,mo,ve=descend(x0,lamb,geo,c(se[o]),c(ap[o]),c(ah[o]),F0,c(Q[:,o]),toa,wE,wG,c(W[:,o]),Lo,Hi,ptr,b,iters,qcap,lr0,c(sc[o]),c(mo[:,o]),c(ve[:,o]),n0,f0,every,end,b1,b2,rv)
+    Wh=W if W_hi is None else W_hi; Wql=np.zeros_like(W) if Wq_lo is None else Wq_lo; Wqh=np.zeros_like(W) if Wq_hi is None else Wq_hi
+    Qb,Tb,best,mu,own,mo,ve=descend(x0,lamb,geo,c(se[o]),c(ap[o]),c(ah[o]),F0,c(Q[:,o]),toa,wE,wG,c(W[:,o]),c(Wh[:,o]),c(Wql[:,o]),c(Wqh[:,o]),Lo,Hi,ptr,b,iters,qcap,lr0,c(sc[o]),c(mo[:,o]),c(ve[:,o]),n0,f0,every,end,b1,b2,rv)
     return c(Qb[:,i]),c(Tb[:,i]),best,c(mu[:,i]),c(own[:,i]),c(mo[:,i]),c(ve[:,i])

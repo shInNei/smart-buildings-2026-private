@@ -22,7 +22,8 @@ CFG=dict(background=True,                                                       
          id_seconds=12.,                                                                # s one step may spend on the estimate of the materials
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
-         empty_w_morn=1.,open_shift_h=0.)
+         empty_w_morn=1.,open_shift_h=0.,
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -132,6 +133,35 @@ class Controller:
             W=COMFORT*E*(anybody/np.maximum(E.sum(1),1e-9))[:,None]
         inside=anybody>0; W[~inside]=COMFORT/s.nz*(s.cfg['frost']>0)
         return np.where(inside,COLD,s.cfg['frost'] or -FAR),np.where(inside,HOT,FAR),W
+    def band_recourse(s,ts):
+        """two-stage recourse comfort weights (W_lo, W_hi, Wq_lo, Wq_hi) for empty morning zones"""
+        Lo,Hi,W_v5=s.band(ts)
+        if not s.cfg['recourse'] or s.mem.on:
+            z=np.zeros_like(W_v5); return Lo,Hi,W_v5,W_v5,z,z
+        ts_a=np.asarray(ts); E,anybody=s.people(ts_a)
+        day=ts_a-np.round((s.hour[ts_a]-6)*12).astype(int); noon=day+84; q=P_STAY; N=s.nz*s.perz
+        k1=max(s.known-1,0); today=k1-int(round((s.hour[k1]-6)*12)); seen=day==today
+        c,n_vec,known=(s.F.cnt[-1],s.n,s.n.sum()) if s.F.cnt and k1>=today else (0.,0*s.n,0.)
+        at=np.where(seen,np.maximum(k1,day-1),day-1)
+        p_new=np.where(seen,max(c-known,0.)/max(N-known,1.),0.)
+        A=np.maximum(np.minimum(ts_a,noon-1)-at,0)
+        morn_work=s.work[ts_a]&(s.hour[ts_a]>=6.)&(s.hour[ts_a]<13.)
+        p_empty_before=np.power(np.maximum(1.-p_new,0.)*(q**A),s.perz)
+        lam_t=np.where(morn_work,p_empty_before*(1.-q**s.perz),0.)
+        W_unloc=COMFORT*(s.perz*p_new)[:,None]*(anybody/np.maximum(E.sum(1),1e-9))[:,None]
+        alpha_t=COMFORT/np.maximum(1.+(E.sum(1)[:,None]-E),1.)
+        S_h=np.maximum(np.diag(s.M.heat),1e-9); S_c=np.maximum(np.diag(s.M.air),1e-9)
+        c_e_h=s.wG[ts_a,None]/S_h[None,:]; c_e_c=s.wE[ts_a,None]/(COP*S_c[None,:])
+        L_lag=s.cfg['rec_lag']; beta=s.cfg['rec_beta']; blend=s.cfg['rec_blend']
+        w_lin_h=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_h); w_lin_c=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_c)
+        qcap_ref=reheat_limit(340.,285.); r_h=np.maximum(S_h*qcap_ref,.15); r_c=np.maximum(S_c*(2.*RA*10.),.15)
+        wq_h=lam_t[:,None]*alpha_t/r_h[None,:]; wq_c=lam_t[:,None]*alpha_t/r_c[None,:]
+        n_cur=np.where(seen[:,None],n_vec,0.); emp_mask=morn_work[:,None]&(n_cur<.5)
+        W_lo=np.where(emp_mask,(1.-blend)*(W_unloc+w_lin_h)+blend*W_v5,W_v5)
+        W_hi=np.where(emp_mask,(1.-blend)*(W_unloc+w_lin_c)+blend*W_v5,W_v5)
+        Wq_lo=np.where(emp_mask,(1.-blend)*wq_h,0.)
+        Wq_hi=np.where(emp_mask,(1.-blend)*wq_c,0.)
+        return Lo,Hi,W_lo,W_hi,Wq_lo,Wq_hi
     def forecast(s,ts):
         """outdoor temperature at the steps ts: what the same clock hours did over the last ten days of this episode, with a plain day-night wave of 4 K as one more day.
         The difference of the present reading to these days fades with a time constant of 36 hours"""
@@ -148,10 +178,18 @@ class Controller:
         M=s.M; cfg=s.cfg; nz=s.nz; na=s.na; t=[k]; f32=lambda a:np.ascontiguousarray(a,dtype=np.float32); old=s.plan; s.plan=None; s.pk=k; s.planned_ver=s.ver
         while t[-1]<k+cfg['horizon']: o=t[-1]-k; z=1 if o<6 else 3 if o<36 else 6 if o<84 else 12 if o<144 else 24; t.append(((t[-1]+s.first)//z+1)*z-s.first)      # blocks follow the clock and grow with the distance
         t=np.array(t); i=np.arange(k+1,t[-1]); c=s.office; t=np.union1d(t,i[(c[i]&~c[i+1])|(c[i]&~c[i-1])]); n=np.diff(t); b=n.astype(float); J=len(b); step=np.arange(k,t[-1]); mean=lambda a:(np.add.reduceat(a,t[:-1]-k,0).T/b).T
-        Lo,Hi,w=s.band(step+1)
-        if not w.any(): return
-        Lo=np.maximum.reduceat(Lo,t[:-1]-k); Hi=np.minimum.reduceat(Hi,t[:-1]-k); part=((step+1-np.repeat(t[:-1],n))/np.repeat(b,n))[:,None]
-        W=mean(w*part); W[:-1]+=(mean(w*(1-part))*b[:,None])[1:]/b[:-1,None]        # the plan knows the temperatures at the block ends: every step counts for the two ends around it
+        if cfg['recourse']:
+            Lo,Hi,w_lo,w_hi,wq_lo,wq_hi=s.band_recourse(step+1)
+            if not (w_lo.any() or w_hi.any() or wq_lo.any() or wq_hi.any()): return
+            Lo=np.maximum.reduceat(Lo,t[:-1]-k); Hi=np.minimum.reduceat(Hi,t[:-1]-k); part=((step+1-np.repeat(t[:-1],n))/np.repeat(b,n))[:,None]
+            def _agg(w_arr):
+                Wa=mean(w_arr*part); Wa[:-1]+=(mean(w_arr*(1-part))*b[:,None])[1:]/b[:-1,None]; return Wa
+            W=_agg(w_lo); W_hi=_agg(w_hi); Wq_lo=_agg(wq_lo); Wq_hi=_agg(wq_hi)
+        else:
+            Lo,Hi,w=s.band(step+1)
+            if not w.any(): return
+            Lo=np.maximum.reduceat(Lo,t[:-1]-k); Hi=np.minimum.reduceat(Hi,t[:-1]-k); part=((step+1-np.repeat(t[:-1],n))/np.repeat(b,n))[:,None]
+            W=mean(w*part); W[:-1]+=(mean(w*(1-part))*b[:,None])[1:]/b[:-1,None]; W_hi=Wq_lo=Wq_hi=None
         out=mean(s.forecast(step)); heat=mean(s.gains(step)); wE=mean(s.wE[step+1]); wG=mean(s.wG[step+1])
         mid=.5*(t[1:]+t[:-1]); Q=np.zeros((J,nz)); mo=ve=np.zeros((J,nz),np.float32); go=(cfg['cold'],cfg['lr_cold'],.03,0)
         if old is not None: i=np.clip(np.searchsorted(old[1],mid,side='right')-1,0,len(old[0])-1); Q=old[0][i]; mo,ve=s.mom[0][i],s.mom[1][i]; go=(cfg['warm'],cfg['lr'],cfg['lr_end'],100000)
@@ -163,12 +201,12 @@ class Controller:
             air=.7*np.maximum(T_blk,250.)+.3*out
             rho_vec=f32(np.maximum((TD-.7*COLD-.3*out)/(TD-COLD),1.))
             qcap=reheat_limit(water,air)
-            Q,T,_,mu,own,mo,ve=optimise(xr,lb,geo,se,ap,uq,f32(np.outer(out,am)+heat@uq),f32(Q),out,wE,wG,W,Lo,Hi,M.zahu,na,b,go[0],qcap,go[1],s.area*60.,mo,ve,go[3],np.full(J,cfg['run']),4,go[2],rho_vec=rho_vec)
+            Q,T,_,mu,own,mo,ve=optimise(xr,lb,geo,se,ap,uq,f32(np.outer(out,am)+heat@uq),f32(Q),out,wE,wG,W,Lo,Hi,M.zahu,na,b,go[0],qcap,go[1],s.area*60.,mo,ve,go[3],np.full(J,cfg['run']),4,go[2],rho_vec=rho_vec,W_hi=W_hi,Wq_lo=Wq_lo,Wq_hi=Wq_hi)
         else:
             rho=(TD-.7*COLD-.3*toa)/(TD-COLD); ah=f32(rho*uq-(rho-1)*ap) if rho>1 else ap        # reheat spreads over the zone, supply air cools at the diffusers
             air=.7*max((se@xr).mean(),289.)+.3*out        # what the coils can bring with water that warms up as fast as it can
             qcap=reheat_limit(water,air)
-            Q,T,_,mu,own,mo,ve=optimise(xr,lb,geo,se,ap,ah,f32(np.outer(out,am)+heat@uq),f32(Q),out,wE,wG,W,Lo,Hi,M.zahu,na,b,go[0],qcap,go[1],s.area*60.,mo,ve,go[3],np.full(J,cfg['run']),4,go[2])
+            Q,T,_,mu,own,mo,ve=optimise(xr,lb,geo,se,ap,ah,f32(np.outer(out,am)+heat@uq),f32(Q),out,wE,wG,W,Lo,Hi,M.zahu,na,b,go[0],qcap,go[1],s.area*60.,mo,ve,go[3],np.full(J,cfg['run']),4,go[2],W_hi=W_hi,Wq_lo=Wq_lo,Wq_hi=Wq_hi)
         s.mom=(mo,ve); s.air=air; s.plan=(Q,t,mu,own,T)
     def due(s,k): return k-s.pk>=(s.cfg['every'] if s.office[k:k+s.cfg['near']].any() else 12)
     @property
@@ -186,8 +224,13 @@ class Controller:
     def decide(s,x,T,wat,toa,toa1):
         k=s.k; M=s.M; cfg=s.cfg; qs=mu=np.zeros(s.nz); ahead=None
         if s.ver!=s.planned_ver or s.due(k): s.waited+=1; s.replan(x,toa,wat,k)
-        (Lo,),(Hi,),(W,)=s.band([k+1]); Lo=Lo+cfg['margin']-np.minimum(s.bias,0); Hi=Hi-cfg['margin']-np.maximum(s.bias,0)
-        if s.work[k+1] and 6<=s.hour[k+1]<13 and not s.certain(k): Hi=Hi-cfg['arrivals']*PERSON*np.diag(M.heat)*(s.people([k])[0][0]<s.perz-.2)
+        if cfg['recourse']:
+            (Lo,),(Hi,),(W_lo,),(W_hi,),(Wq_lo,),(Wq_hi,)=s.band_recourse([k+1]); Lo=Lo+cfg['margin']-np.minimum(s.bias,0); Hi=Hi-cfg['margin']-np.maximum(s.bias,0)
+            if s.work[k+1] and 6<=s.hour[k+1]<13 and not s.certain(k): Hi=Hi-cfg['arrivals']*PERSON*np.diag(M.heat)*(s.people([k])[0][0]<s.perz-.2)
+            d_lo=np.maximum(0.,Lo-T); d_hi=np.maximum(0.,T-Hi); W=np.minimum(np.where(d_lo>=d_hi,W_lo+Wq_lo*d_lo,W_hi+Wq_hi*d_hi),COMFORT)
+        else:
+            (Lo,),(Hi,),(W,)=s.band([k+1]); Lo=Lo+cfg['margin']-np.minimum(s.bias,0); Hi=Hi-cfg['margin']-np.maximum(s.bias,0)
+            if s.work[k+1] and 6<=s.hour[k+1]<13 and not s.certain(k): Hi=Hi-cfg['arrivals']*PERSON*np.diag(M.heat)*(s.people([k])[0][0]<s.perz-.2)
         if s.plan is not None:      # planned heat and its price. What this step itself does to comfort and airflow is counted below, so that its part of the price is left out
             Q,t,m,own,_=s.plan; j=np.searchsorted(t,k+1)-1; qs=Q[j].astype(float); mu=(m[j]-(own[j]/(t[j+1]-t[j]) if j<len(own) else 0)).astype(float)
             i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+16)      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room

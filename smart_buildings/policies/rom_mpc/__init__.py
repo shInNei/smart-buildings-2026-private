@@ -66,6 +66,22 @@ class RomMpcArrivals0Policy(RomMpcV5CleanPolicy):
     CFG_OVERRIDES = {"arrivals": 0.0}
 
 
+class RomMpcRecL2Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 2.0, "rec_beta": 1.0, "rec_blend": 0.0}
+
+
+class RomMpcRecL3Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0}
+
+
+class RomMpcRecL2B3Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 2.0, "rec_beta": 3.0, "rec_blend": 0.0}
+
+
+class RomMpcRecBlend50Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 2.0, "rec_beta": 1.0, "rec_blend": 0.5}
+
+
 __all__ = [
     "Budget",
     "Guarded",
@@ -81,4 +97,8 @@ __all__ = [
     "RomMpcHedge025Policy",
     "RomMpcTheta4Policy",
     "RomMpcArrivals0Policy",
+    "RomMpcRecL2Policy",
+    "RomMpcRecL3Policy",
+    "RomMpcRecL2B3Policy",
+    "RomMpcRecBlend50Policy",
 ]
