@@ -62,7 +62,11 @@ from smart_buildings.policies.rom_mpc import (
     RomMpcRecBlend50Policy,
     RomMpcRecL2B3Policy,
     RomMpcRecL2Policy,
+    RomMpcRecL3B3Policy,
     RomMpcRecL3Policy,
+    RomMpcRecL4B1Policy,
+    RomMpcRecL4B2Policy,
+    RomMpcRecL5B1Policy,
     RomMpcTheta4Policy,
     RomMpcV5CleanPolicy,
     RomMpcV6CleanPolicy,
@@ -146,6 +150,10 @@ EXTRA_POLICY_MAP: dict[str, type[Any]] = {
     "rom_mpc_rec_L3": RomMpcRecL3Policy,
     "rom_mpc_rec_L2_b3": RomMpcRecL2B3Policy,
     "rom_mpc_rec_blend50": RomMpcRecBlend50Policy,
+    "rom_mpc_rec_L4_b1": RomMpcRecL4B1Policy,
+    "rom_mpc_rec_L5_b1": RomMpcRecL5B1Policy,
+    "rom_mpc_rec_L3_b3": RomMpcRecL3B3Policy,
+    "rom_mpc_rec_L4_b2": RomMpcRecL4B2Policy,
 }
 
 SPLIT_DIRS: dict[str, Path] = {
