@@ -280,6 +280,11 @@ def _run_one(scenario: str, policy_name: str, max_steps: int) -> tuple[dict[str,
         "final_F_err": float(ctrl_end.F.err) if ctrl_end is not None else float("nan"),
         "mean_F_err": float(np.mean(f_errs)) if f_errs else float("nan"),
         "max_abs_bias": max_abs_bias,
+        "L_z_stats": (
+            [round(float(x), 2) for x in (np.min(ctrl_end.last_L_lo), np.median(ctrl_end.last_L_lo), np.percentile(ctrl_end.last_L_lo, 90), np.max(ctrl_end.last_L_lo))]
+            if (ctrl_end is not None and getattr(ctrl_end, "last_L_lo", None) is not None)
+            else None
+        ),
         "steady_pol_ms": (steady_pol_s / max(steady_steps, 1)) * 1000.0,
         "Budget_used": list(Budget.used),
         "Memory_enabled": bool(Memory.enabled),

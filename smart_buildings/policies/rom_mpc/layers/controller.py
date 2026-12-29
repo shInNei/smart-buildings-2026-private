@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         rec_adap=False,rec_l_delay=2.,rec_dt_ref=1.,rec_l_max=6.)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -65,7 +66,7 @@ class Controller:
             g=Geometry(np.asarray(md['floor_plan']),np.asarray(md['zone_map'])); gm=np.sqrt(LO*HI); corner=lambda q:gm*(HI/LO)**(q*.38)
             b=ParamBasis(g,[corner(-1.),corner(1.)],(1.,.1,.01),tol=3e-4); b.slim()
             s.F=Filter(b,Z,na,FMAX,np.array([no(z)-1 for z in s.zones]))
-        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
+        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.last_L_lo=None; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
         if cached is not None or getattr(b,'longest',0.)<15.: s.F.plan=(np.asarray(md['floor_plan']),np.asarray(md['zone_map']))      # the refinement runs inside ordinary steps (60 s limit): only where its longest uninterrupted portion is short on this machine
     # ---- calendar, people and weather
     def _refresh_weights(s):
@@ -152,9 +153,23 @@ class Controller:
         alpha_t=COMFORT/np.maximum(1.+(E.sum(1)[:,None]-E),1.)
         S_h=np.maximum(np.diag(s.M.heat),1e-9); S_c=np.maximum(np.diag(s.M.air),1e-9)
         c_e_h=s.wG[ts_a,None]/S_h[None,:]; c_e_c=s.wE[ts_a,None]/(COP*S_c[None,:])
-        L_lag=s.cfg['rec_lag']; beta=s.cfg['rec_beta']; blend=s.cfg['rec_blend']
-        w_lin_h=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_h); w_lin_c=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_c)
+        beta=s.cfg['rec_beta']; blend=s.cfg['rec_blend']
         qcap_ref=reheat_limit(340.,285.); r_h=np.maximum(S_h*qcap_ref,.15); r_c=np.maximum(S_c*(2.*RA*10.),.15)
+        if s.cfg['rec_adap']:
+            toa_now=float(s.toa[s.known]) if s.known<len(s.toa) and s.toa[s.known]>100. else 285.
+            lam1=s.M.lam1; geo6=(1.-lam1**6)/np.maximum(1.-lam1,1e-9)*lam1/6.
+            S_h6=np.maximum(np.diag((s.M.se*geo6)@s.M.uq.T),1e-9); S_c6=np.maximum(np.diag((s.M.se*geo6)@s.M.ap.T),1e-9)
+            a_amb6=np.maximum((s.M.se*geo6)@s.M.am,0.)
+            qcap_t=.5*reheat_limit(340.,.7*COLD+.3*toa_now)
+            r_h_net=np.maximum(S_h6*qcap_t-a_amb6*max(0.,COLD-toa_now),.05)
+            r_c_net=np.maximum(S_c6*(RA*10.)-a_amb6*max(0.,toa_now-HOT),.05)
+            ld=s.cfg['rec_l_delay']; dtr=s.cfg['rec_dt_ref']; lspan=max(s.cfg['rec_l_max']-ld,.5)
+            L_lo=ld+np.clip(dtr/r_h_net,.5,lspan); L_hi=ld+np.clip(dtr/r_c_net,.5,lspan)
+            s.last_L_lo=L_lo
+            w_lin_h=lam_t[:,None]*(alpha_t*L_lo[None,:]+beta*c_e_h); w_lin_c=lam_t[:,None]*(alpha_t*L_hi[None,:]+beta*c_e_c)
+        else:
+            L_lag=s.cfg['rec_lag']
+            w_lin_h=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_h); w_lin_c=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_c)
         wq_h=lam_t[:,None]*alpha_t/r_h[None,:]; wq_c=lam_t[:,None]*alpha_t/r_c[None,:]
         n_cur=np.where(seen[:,None],n_vec,0.); emp_mask=morn_work[:,None]&(n_cur<.5)
         W_lo=np.where(emp_mask,(1.-blend)*(W_unloc+w_lin_h)+blend*W_v5,W_v5)

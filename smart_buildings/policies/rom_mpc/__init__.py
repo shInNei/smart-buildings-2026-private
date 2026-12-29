@@ -82,6 +82,22 @@ class RomMpcRecBlend50Policy(RomMpcV5CleanPolicy):
     CFG_OVERRIDES = {"recourse": True, "rec_lag": 2.0, "rec_beta": 1.0, "rec_blend": 0.5}
 
 
+class RomMpcAdapDt05Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_blend": 0.0, "rec_adap": True, "rec_l_delay": 1.5, "rec_dt_ref": 0.5, "rec_l_max": 6.0, "rec_beta": 1.0}
+
+
+class RomMpcAdapDt10Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_blend": 0.0, "rec_adap": True, "rec_l_delay": 2.0, "rec_dt_ref": 1.0, "rec_l_max": 6.0, "rec_beta": 1.0}
+
+
+class RomMpcAdapDt15Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_blend": 0.0, "rec_adap": True, "rec_l_delay": 2.0, "rec_dt_ref": 1.5, "rec_l_max": 8.0, "rec_beta": 1.0}
+
+
+class RomMpcAdapDt10B3Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_blend": 0.0, "rec_adap": True, "rec_l_delay": 2.0, "rec_dt_ref": 1.0, "rec_l_max": 6.0, "rec_beta": 3.0}
+
+
 __all__ = [
     "Budget",
     "Guarded",
@@ -101,4 +117,8 @@ __all__ = [
     "RomMpcRecL3Policy",
     "RomMpcRecL2B3Policy",
     "RomMpcRecBlend50Policy",
+    "RomMpcAdapDt05Policy",
+    "RomMpcAdapDt10Policy",
+    "RomMpcAdapDt15Policy",
+    "RomMpcAdapDt10B3Policy",
 ]
