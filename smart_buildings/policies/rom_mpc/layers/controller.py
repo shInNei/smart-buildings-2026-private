@@ -25,8 +25,8 @@ CFG=dict(background=True,                                                       
          empty_w_morn=1.,open_shift_h=0.,
          recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
          cpwm=False,cpwm_fm_lo=.50,cpwm_margin_k=.15,cpwm_emp_tol_k=.15,cpwm_cg_max=0.,cpwm_cg_ratio=.8,
-         hpwm=False,hpwm_fm_lo=.632,hpwm_margin_k=.05,hpwm_emp_tol_k=.15,
-         ka_off_scale=1.)
+         hpwm=False,hpwm_fm_lo=.632,hpwm_margin_k=.05,hpwm_emp_tol_k=.15,hpwm_all_day=False,
+         ka_off_scale=1.,mu_db_scale=1.)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -240,9 +240,10 @@ class Controller:
             Q,t,m,own,_=s.plan; j=np.searchsorted(t,k+1)-1; qs=Q[j].astype(float); mu=(m[j]-(own[j]/(t[j+1]-t[j]) if j<len(own) else 0)).astype(float)
             i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+16)      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room
         cpwm_cfg=(cfg['cpwm_fm_lo'],cfg['cpwm_margin_k'],cfg['cpwm_emp_tol_k'],cfg['cpwm_cg_max'],cfg['cpwm_cg_ratio'],float(s.hour[k]),s.n,bool(s.work[k]),emp_w_hi) if cfg['cpwm'] else None
-        hpwm_cfg=(cfg['hpwm_fm_lo'],cfg['hpwm_margin_k'],cfg['hpwm_emp_tol_k'],float(s.hour[k]),s.n,emp_w_lo) if cfg['hpwm'] else None
+        hpwm_cfg=(cfg['hpwm_fm_lo'],cfg['hpwm_margin_k'],cfg['hpwm_emp_tol_k'],cfg['hpwm_all_day'],float(s.hour[k]),s.n,emp_w_lo) if cfg['hpwm'] else None
         ka_off_cfg=(cfg['ka_off_scale'],float(s.hour[k])) if cfg['ka_off_scale']<1. else None
-        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,cpwm_cfg=cpwm_cfg,hpwm_cfg=hpwm_cfg,ka_off_cfg=ka_off_cfg)
+        mu_db_cfg=(cfg['mu_db_scale'],float(s.hour[k]),s.n) if cfg['mu_db_scale']<1. else None
+        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,cpwm_cfg=cpwm_cfg,hpwm_cfg=hpwm_cfg,ka_off_cfg=ka_off_cfg,mu_db_cfg=mu_db_cfg)
     # ---- one policy step
     def get_action(s,obs):
         s.collect(); s.known=s.k; o=np.asarray(obs,float); T=o[s.oT]; T=np.where((T>150)&(T<450),T,T*s.ts+s.tm); toa=float(o[s.oO]); wat=float(o[s.oW]); cnt=float(round(o[s.oN]))

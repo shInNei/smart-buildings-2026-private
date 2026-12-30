@@ -104,8 +104,8 @@ class Model:
         base=Tf+s.heat@R; return base+s.air@np.linalg.solve(np.eye(s.nz)+G[:,None]*s.air,G*(ts-base))
 class Equipment:
     """one step of the plant: the search above, then a Newton correction on the exact coupled response of the building"""
-    def __init__(s,M): s.M=M; s.last_cpwm_sup=0; s.last_hpwm_sup=0
-    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,cpwm_cfg=None,hpwm_cfg=None,ka_off_cfg=None):
+    def __init__(s,M): s.M=M; s.last_cpwm_sup=0; s.last_hpwm_sup=0; s.last_mu_sup=0
+    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,cpwm_cfg=None,hpwm_cfg=None,ka_off_cfg=None,mu_db_cfg=None):
         """Lo..Hi: comfort band at the end of the step, W: expected loss per K outside of it, qs, mu, ka: planned heat, its price and the slope of that price,
         ahead: reheat duty of the next 24 hours per block and zone, supply air temperature, steps of the block, block within the next hour and a half"""
         M=s.M; nz,na,Z=M.nz,M.na,M.zahu; Tf=M.free(x,toa0,gains); Te=Tf; c=np.ascontiguousarray; site=(float(toa0),float(toa1),float(wE),float(wG),float(wat))
@@ -132,7 +132,7 @@ class Equipment:
             # lowest duct pressure that still gives the largest zone its air: same flows, wider open dampers, less fan power
             g=np.zeros(na); np.maximum.at(g,Z,G); least=G<=.1*Gmax*1.001; pr=np.where(on,np.clip(2000*(g/RA/2)**2*1.0002,200.,pr),pr); Gmax=2*np.sqrt(pr[Z]/2000)*RA
             G=np.where(run,np.where(least,.1*Gmax,np.minimum(G,Gmax)),0.); mix,ts=supply(); R=np.minimum(R,coil())
-        s.last_cpwm_sup=0; s.last_hpwm_sup=0
+        s.last_cpwm_sup=0; s.last_hpwm_sup=0; s.last_mu_sup=0
         if cpwm_cfg is not None and on.any():
             cpwm_fm_lo,cpwm_margin_k,cpwm_emp_tol_k,cpwm_cg_max,cpwm_cg_ratio,cur_hr,n_obs,is_work,emp_w_hi=cpwm_cfg
             changed=False
@@ -161,8 +161,9 @@ class Equipment:
                 on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.last_cpwm_sup+=1; changed=True
             if changed: mix,ts=supply()
         if hpwm_cfg is not None and on.any():
-            hpwm_fm_lo,hpwm_margin_k,hpwm_emp_tol_k,cur_hr,n_obs,emp_w_lo=hpwm_cfg
-            if 7.<=cur_hr<20.:
+            hpwm_fm_lo,hpwm_margin_k,hpwm_emp_tol_k,hpwm_all_day,cur_hr,n_obs,emp_w_lo=hpwm_cfg
+            hr_ok=(not (5.5<=cur_hr<6.25)) if hpwm_all_day else (7.<=cur_hr<20.)
+            if hr_ok:
                 changed=False
                 for h in range(na):
                     if not on[h]: continue
@@ -171,11 +172,35 @@ class Equipment:
                     if not (0.<Fm_h<hpwm_fm_lo): continue
                     if not (toa0<float(T[zm].mean())-.5 and float(R[zm].sum())>1. and float(Q[zm].sum())>10.): continue
                     if bool(np.any(T[zm]<Lo[zm])): continue
+                    if hpwm_all_day and cur_hr<5.5 and bool(np.any(Tf[zm]<294.)): continue
                     occ_m=zm&(n_obs>.5)
                     if occ_m.any() and bool(np.any(Tf[occ_m]<Lo[occ_m]+hpwm_margin_k)): continue
                     emp_m=zm&(n_obs<=.5)&emp_w_lo
                     if emp_m.any() and bool(np.any(Tf[emp_m]<Lo[emp_m]-hpwm_emp_tol_k)): continue
                     on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.last_hpwm_sup+=1; changed=True
+                if changed: mix,ts=supply()
+        if mu_db_cfg is not None and on.any():
+            mu_db_scale,cur_hr,n_obs=mu_db_cfg
+            if mu_db_scale<1. and not (5.5<=cur_hr<6.25):
+                changed=False
+                lo_q=(Lo-Tf)/M.own; hi_q=np.maximum(lo_q,(Hi-Tf)/M.own)
+                for h in range(na):
+                    if not on[h]: continue
+                    zm=(Z==h)
+                    Fm_h=float(G[zm].max())/RA
+                    if not (0.<Fm_h<0.6325): continue
+                    occ_m=zm&(n_obs>.5)
+                    if occ_m.any():
+                        if bool(np.any(Tf[occ_m]<Lo[occ_m]+.05)) or bool(np.any(Tf[occ_m]>Hi[occ_m]-.05)): continue
+                    else:
+                        if bool(np.any((Lo[zm]>200.)&(Tf[zm]<Lo[zm]+.05))) or bool(np.any((Hi[zm]<400.)&(Tf[zm]>Hi[zm]-.05))): continue
+                    air_h=float(G[zm].sum())
+                    if air_h<=1e-9: continue
+                    eg_h=wE*((air_h/RA)*float(pr[h])/FAN*(2.-float(rec[h]))+air_h*max(float(mix[h])-float(sat[h]),0.)/COP)+wG*float(R[zm].sum())
+                    best_sc=eg_h+float(.5*np.sum(ka[zm]*(Q[zm]-qs[zm])**2))+mu_db_scale*float(np.sum(-mu[zm]*Q[zm]))+float(np.sum(W[zm]*M.own[zm]*np.maximum(0.,np.maximum(lo_q[zm]-Q[zm],Q[zm]-hi_q[zm]))))
+                    off_v=float(.5*np.sum(ka_off[zm]*(qs[zm]**2)))+float(np.sum(W[zm]*M.own[zm]*np.maximum(0.,np.maximum(lo_q[zm],-hi_q[zm]))))
+                    if best_sc>=off_v:
+                        on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.last_mu_sup+=1; changed=True
                 if changed: mix,ts=supply()
         s.pred=M.respond(G,ts,R,Tf)
         # hot water: lowest pump pressure that serves every coil now
