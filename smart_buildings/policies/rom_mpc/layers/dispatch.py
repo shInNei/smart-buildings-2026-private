@@ -104,8 +104,8 @@ class Model:
         base=Tf+s.heat@R; return base+s.air@np.linalg.solve(np.eye(s.nz)+G[:,None]*s.air,G*(ts-base))
 class Equipment:
     """one step of the plant: the search above, then a Newton correction on the exact coupled response of the building"""
-    def __init__(s,M): s.M=M
-    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead):
+    def __init__(s,M): s.M=M; s.last_cpwm_sup=0
+    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,cpwm_cfg=None):
         """Lo..Hi: comfort band at the end of the step, W: expected loss per K outside of it, qs, mu, ka: planned heat, its price and the slope of that price,
         ahead: reheat duty of the next 24 hours per block and zone, supply air temperature, steps of the block, block within the next hour and a half"""
         M=s.M; nz,na,Z=M.nz,M.na,M.zahu; Tf=M.free(x,toa0,gains); Te=Tf; c=np.ascontiguousarray; site=(float(toa0),float(toa1),float(wE),float(wG),float(wat))
@@ -127,6 +127,23 @@ class Equipment:
             # lowest duct pressure that still gives the largest zone its air: same flows, wider open dampers, less fan power
             g=np.zeros(na); np.maximum.at(g,Z,G); least=G<=.1*Gmax*1.001; pr=np.where(on,np.clip(2000*(g/RA/2)**2*1.0002,200.,pr),pr); Gmax=2*np.sqrt(pr[Z]/2000)*RA
             G=np.where(run,np.where(least,.1*Gmax,np.minimum(G,Gmax)),0.); mix,ts=supply(); R=np.minimum(R,coil())
+        s.last_cpwm_sup=0
+        if cpwm_cfg is not None and on.any():
+            cpwm_fm_lo,cpwm_margin_k,cpwm_emp_tol_k,cur_hr,n_obs,is_work,emp_w_hi=cpwm_cfg
+            changed=False
+            for h in range(na):
+                if not on[h]: continue
+                zm=(Z==h)
+                Fm_h=float(G[zm].max())/RA
+                if not (0.<Fm_h<cpwm_fm_lo): continue
+                if not (toa0>float(T[zm].mean())+.5 and float(Q[zm].sum())<-10. and float(R[zm].sum())<=1.): continue
+                occ_m=zm&(n_obs>.5)
+                if occ_m.any() and bool(np.any(Tf[occ_m]>Hi[occ_m]-cpwm_margin_k)): continue
+                emp_m=zm&(n_obs<=.5)&emp_w_hi
+                if emp_m.any() and bool(np.any(Tf[emp_m]>Hi[emp_m]+cpwm_emp_tol_k)): continue
+                if is_work and (5.75<=cur_hr<6.25) and bool(np.any(Tf[zm]>Hi[zm]-cpwm_margin_k)): continue
+                on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.last_cpwm_sup+=1; changed=True
+            if changed: mix,ts=supply()
         s.pred=M.respond(G,ts,R,Tf)
         # hot water: lowest pump pressure that serves every coil now
         u=R/np.maximum(wat-ts,1.)/KV; dp=np.clip(u.max()**2*1.0001,.02,20.); valve=np.clip(u/np.sqrt(dp),0,1); tank=310.
