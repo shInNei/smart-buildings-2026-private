@@ -104,8 +104,8 @@ class Model:
         base=Tf+s.heat@R; return base+s.air@np.linalg.solve(np.eye(s.nz)+G[:,None]*s.air,G*(ts-base))
 class Equipment:
     """one step of the plant: the search above, then a Newton correction on the exact coupled response of the building"""
-    def __init__(s,M): s.M=M
-    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead):
+    def __init__(s,M): s.M=M; s.bpwm_suppressed=0; s.bpwm_pulsed=0
+    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,bpwm_cfg=None):
         """Lo..Hi: comfort band at the end of the step, W: expected loss per K outside of it, qs, mu, ka: planned heat, its price and the slope of that price,
         ahead: reheat duty of the next 24 hours per block and zone, supply air temperature, steps of the block, block within the next hour and a half"""
         M=s.M; nz,na,Z=M.nz,M.na,M.zahu; Tf=M.free(x,toa0,gains); Te=Tf; c=np.ascontiguousarray; site=(float(toa0),float(toa1),float(wE),float(wG),float(wat))
@@ -127,6 +127,55 @@ class Equipment:
             # lowest duct pressure that still gives the largest zone its air: same flows, wider open dampers, less fan power
             g=np.zeros(na); np.maximum.at(g,Z,G); least=G<=.1*Gmax*1.001; pr=np.where(on,np.clip(2000*(g/RA/2)**2*1.0002,200.,pr),pr); Gmax=2*np.sqrt(pr[Z]/2000)*RA
             G=np.where(run,np.where(least,.1*Gmax,np.minimum(G,Gmax)),0.); mix,ts=supply(); R=np.minimum(R,coil())
+        if bpwm_cfg is not None:
+            bpwm_on,bpwm_cool_only,bpwm_band,bpwm_fm_lo,bpwm_fm_cap,bpwm_margin_off,cur_hr,n_obs,is_work=bpwm_cfg
+            changed=False
+            for h in range(na):
+                zm=(Z==h)
+                T_mean_h=float(T[zm].mean())
+                Fm_nom=float(G[zm].max())/RA if on[h] else 0.
+                occ_m=zm&(n_obs>.5)
+                emp_w_m=zm&(n_obs<=.5)&(W>0.)&(cur_hr>=6.)&(cur_hr<10.)
+                is_mech_cool=(toa0>T_mean_h+.5) and (float(Q[zm].sum())<-10. or (not on[h] and float(qs[zm].sum())<-10.) or bool(bpwm_on[h]))
+                if (not is_mech_cool) or (not (occ_m.any() or emp_w_m.any())) or (on[h] and Fm_nom>=bpwm_fm_lo):
+                    bpwm_on[h]=False; continue
+                in_open_ramp=is_work and (5.75<=cur_hr<6.25)
+                occ_safe_off=(not occ_m.any()) or bool(np.all(Tf[occ_m]<=Hi[occ_m]-bpwm_margin_off))
+                emp_safe_off=(not emp_w_m.any()) or bool(np.all(Tf[emp_w_m]<=297.+.15))
+                ramp_urgent=in_open_ramp and bool(np.any(T[zm]>297.-.1))
+                safe_off=occ_safe_off and emp_safe_off and (not ramp_urgent)
+                if not bpwm_on[h]:
+                    if safe_off:
+                        if on[h]:
+                            on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.bpwm_suppressed+=1; changed=True
+                        continue
+                    bpwm_on[h]=True
+                # PULSE mode: pre-charge at 200 Pa sweet spot (Fm <= bpwm_fm_cap, recirc=0.7, SAT=285 K)
+                on[h]=True; pr[h]=200.; rec[h]=.7; sat[h]=285.
+                Gmax_h=min(2.*np.sqrt(200./2000.)*RA,bpwm_fm_cap*RA); Gmin_h=.1*(2.*np.sqrt(200./2000.)*RA)
+                ts_est=min(.7*T_mean_h+.3*toa0,285.)
+                for z in np.flatnonzero(zm):
+                    R[z]=0.
+                    if occ_m[z] or (emp_w_m[z] and T[z]>296.5):
+                        T_targ=max(294.5,min(float(Hi[z]),297.)-bpwm_band)
+                        dT_need=max(float(Tf[z])-T_targ,0.)
+                        G_req=dT_need/max(float(M.own[z])*max(T_targ-ts_est,1.),1e-6)
+                        G[z]=float(np.clip(G_req,Gmin_h,Gmax_h))
+                    else:
+                        G[z]=Gmin_h
+                s.bpwm_pulsed+=1; changed=True
+            if changed:
+                mix,ts=supply()
+                Tp_chk=M.respond(G,ts,R,Tf)
+                for h in range(na):
+                    if bpwm_on[h]:
+                        zm=(Z==h); occ_m=zm&(n_obs>.5)
+                        if occ_m.any():
+                            hi_cap=np.minimum(Hi[occ_m],297.)
+                            if bool(np.all(Tp_chk[occ_m]<=hi_cap-.85*bpwm_band)) or bool(np.any(Tp_chk[occ_m]<=294.5)):
+                                bpwm_on[h]=False
+                        else:
+                            bpwm_on[h]=False
         s.pred=M.respond(G,ts,R,Tf)
         # hot water: lowest pump pressure that serves every coil now
         u=R/np.maximum(wat-ts,1.)/KV; dp=np.clip(u.max()**2*1.0001,.02,20.); valve=np.clip(u/np.sqrt(dp),0,1); tank=310.

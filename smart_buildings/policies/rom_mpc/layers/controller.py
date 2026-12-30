@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         bpwm=False,bpwm_cool_only=True,bpwm_band=.8,bpwm_fm_lo=.60,bpwm_fm_cap=.632,bpwm_margin_off=.05)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -65,7 +66,7 @@ class Controller:
             g=Geometry(np.asarray(md['floor_plan']),np.asarray(md['zone_map'])); gm=np.sqrt(LO*HI); corner=lambda q:gm*(HI/LO)**(q*.38)
             b=ParamBasis(g,[corner(-1.),corner(1.)],(1.,.1,.01),tol=3e-4); b.slim()
             s.F=Filter(b,Z,na,FMAX,np.array([no(z)-1 for z in s.zones]))
-        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
+        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.bpwm_on=np.zeros(na,dtype=bool); s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
         if cached is not None or getattr(b,'longest',0.)<15.: s.F.plan=(np.asarray(md['floor_plan']),np.asarray(md['zone_map']))      # the refinement runs inside ordinary steps (60 s limit): only where its longest uninterrupted portion is short on this machine
     # ---- calendar, people and weather
     def _refresh_weights(s):
@@ -234,7 +235,8 @@ class Controller:
         if s.plan is not None:      # planned heat and its price. What this step itself does to comfort and airflow is counted below, so that its part of the price is left out
             Q,t,m,own,_=s.plan; j=np.searchsorted(t,k+1)-1; qs=Q[j].astype(float); mu=(m[j]-(own[j]/(t[j+1]-t[j]) if j<len(own) else 0)).astype(float)
             i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+16)      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room
-        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead)
+        bpwm_cfg=(s.bpwm_on,cfg['bpwm_cool_only'],cfg['bpwm_band'],cfg['bpwm_fm_lo'],cfg['bpwm_fm_cap'],cfg['bpwm_margin_off'],float(s.hour[k]),s.n,bool(s.work[k])) if cfg['bpwm'] else None
+        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,bpwm_cfg=bpwm_cfg)
     # ---- one policy step
     def get_action(s,obs):
         s.collect(); s.known=s.k; o=np.asarray(obs,float); T=o[s.oT]; T=np.where((T>150)&(T<450),T,T*s.ts+s.tm); toa=float(o[s.oO]); wat=float(o[s.oW]); cnt=float(round(o[s.oN]))
