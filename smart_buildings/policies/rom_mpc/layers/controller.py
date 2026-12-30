@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         pwm_ahu=False,pwm_fm_lo=.35,pwm_margin_k=.35,pwm_after_h=7.)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -234,7 +235,8 @@ class Controller:
         if s.plan is not None:      # planned heat and its price. What this step itself does to comfort and airflow is counted below, so that its part of the price is left out
             Q,t,m,own,_=s.plan; j=np.searchsorted(t,k+1)-1; qs=Q[j].astype(float); mu=(m[j]-(own[j]/(t[j+1]-t[j]) if j<len(own) else 0)).astype(float)
             i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+16)      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room
-        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead)
+        pwm_cfg=(cfg['pwm_fm_lo'],cfg['pwm_margin_k'],cfg['pwm_after_h'],float(s.hour[k]),s.n,bool(s.work[k])) if cfg['pwm_ahu'] else None
+        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,pwm_cfg=pwm_cfg)
     # ---- one policy step
     def get_action(s,obs):
         s.collect(); s.known=s.k; o=np.asarray(obs,float); T=o[s.oT]; T=np.where((T>150)&(T<450),T,T*s.ts+s.tm); toa=float(o[s.oO]); wat=float(o[s.oW]); cnt=float(round(o[s.oN]))
