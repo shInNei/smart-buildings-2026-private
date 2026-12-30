@@ -53,7 +53,7 @@ def setting(zs,share,r,s,mix,zone,site,T0,G,R,Q,K):
     c+=wG*gas+wE*air/RA*P/FAN*(2-r)+wE*air*max(0.,r*warm/air+(1-r)*toa1-s)/COP+max(0.,air/RA/FMAX-1)
     return c,P,back/air
 @nb.njit(cache=True)
-def dispatch(zone,site,T0,members,ptr,on,sat,pr,rec,G,R,Q,K,ka_off):
+def dispatch(zone,site,T0,members,ptr,on,sat,pr,rec,G,R,Q,K,ka_off,refine):
     """cheapest setting of every air handler for this step. Zones start at T0; fills the handler settings on, sat, pr, rec and the zone arrays G, R, Q, K"""
     Tf,Sd,lo,hi,w,mu,qs,ka=zone; toa0=site[0]
     for h in range(len(ptr)-1):
@@ -68,6 +68,19 @@ def dispatch(zone,site,T0,members,ptr,on,sat,pr,rec,G,R,Q,K,ka_off):
                     c,P,_=setting(zs,f1,r1,SUPPLY[i],mix,zone,site,T0,G,R,Q,K)
                     if c<best: best=c; share,r,s=f1,r1,SUPPLY[i]
                     if P<=200.: break
+        if refine:
+            r0,s0,f0=r,s,share
+            for dr in (-0.05,-0.025,0.0,0.025,0.05):
+                r1=min(0.7,max(0.0,r0+dr))
+                if r1<.7 and hot: continue
+                mix=r1*Tr+(1-r1)*toa0
+                for ds in (-0.8,-0.4,0.0,0.4,0.8):
+                    s1=min(305.0,max(285.0,s0+ds))
+                    for fm in (0.85,1.0,1.15):
+                        f1=min(1.0,max(0.15,f0*fm))
+                        c,P,_=setting(zs,f1,r1,s1,mix,zone,site,T0,G,R,Q,K)
+                        if c<best: best=c; share,r,s=f1,r1,s1
+                        if P<=200.: break
         on[h]=best<off
         if not on[h]:
             for z in zs: G[z]=0.; R[z]=0.; Q[z]=0.; K[z]=0.
@@ -104,8 +117,8 @@ class Model:
         base=Tf+s.heat@R; return base+s.air@np.linalg.solve(np.eye(s.nz)+G[:,None]*s.air,G*(ts-base))
 class Equipment:
     """one step of the plant: the search above, then a Newton correction on the exact coupled response of the building"""
-    def __init__(s,M): s.M=M; s.last_cpwm_sup=0; s.last_hpwm_sup=0; s.last_mu_sup=0
-    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,cpwm_cfg=None,hpwm_cfg=None,ka_off_cfg=None,mu_db_cfg=None):
+    def __init__(s,M): s.M=M; s.last_cpwm_sup=0; s.last_hpwm_sup=0; s.last_mu_sup=0; s.last_cpwm_hi_fm=0
+    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,cpwm_cfg=None,hpwm_cfg=None,ka_off_cfg=None,mu_db_cfg=None,disp_refine=False):
         """Lo..Hi: comfort band at the end of the step, W: expected loss per K outside of it, qs, mu, ka: planned heat, its price and the slope of that price,
         ahead: reheat duty of the next 24 hours per block and zone, supply air temperature, steps of the block, block within the next hour and a half"""
         M=s.M; nz,na,Z=M.nz,M.na,M.zahu; Tf=M.free(x,toa0,gains); Te=Tf; c=np.ascontiguousarray; site=(float(toa0),float(toa1),float(wE),float(wG),float(wat))
@@ -118,7 +131,7 @@ class Equipment:
         def supply():
             F=np.bincount(Z,G,na); mix=np.where(F>0,rec*np.bincount(Z,G*T,na)/np.maximum(F,1e-9)+(1-rec)*toa0,280.); return mix,np.where(on,np.minimum(mix,sat),mix)[Z]
         for again in range(3):       # zones exchange heat with each other: search again with what the first search does to the neighbours
-            lo=(Lo-Te)/M.own; hi=np.maximum(lo,(Hi-Te)/M.own); dispatch((c(Te),M.own,lo,hi,W*M.own,mu,qs,ka),site,T,M.members,M.ptr,on,sat,pr,rec,G,R,Q,K,ka_off); mix,ts=supply()
+            lo=(Lo-Te)/M.own; hi=np.maximum(lo,(Hi-Te)/M.own); dispatch((c(Te),M.own,lo,hi,W*M.own,mu,qs,ka),site,T,M.members,M.ptr,on,sat,pr,rec,G,R,Q,K,ka_off,bool(disp_refine)); mix,ts=supply()
             if again==2 or not on.any(): break
             Te=M.respond(G,ts,R,Tf)-M.own*Q
         if on.any():
@@ -132,16 +145,16 @@ class Equipment:
             # lowest duct pressure that still gives the largest zone its air: same flows, wider open dampers, less fan power
             g=np.zeros(na); np.maximum.at(g,Z,G); least=G<=.1*Gmax*1.001; pr=np.where(on,np.clip(2000*(g/RA/2)**2*1.0002,200.,pr),pr); Gmax=2*np.sqrt(pr[Z]/2000)*RA
             G=np.where(run,np.where(least,.1*Gmax,np.minimum(G,Gmax)),0.); mix,ts=supply(); R=np.minimum(R,coil())
-        s.last_cpwm_sup=0; s.last_hpwm_sup=0; s.last_mu_sup=0
+        s.last_cpwm_sup=0; s.last_hpwm_sup=0; s.last_mu_sup=0; s.last_cpwm_hi_fm=0
         if cpwm_cfg is not None and on.any():
-            cpwm_fm_lo,cpwm_margin_k,cpwm_emp_tol_k,cpwm_cg_max,cpwm_cg_ratio,cur_hr,n_obs,is_work,emp_w_hi=cpwm_cfg
+            cpwm_fm_lo,cpwm_margin_k,cpwm_emp_tol_k,cpwm_cg_max,cpwm_cg_ratio,cpwm_econ,cur_hr,n_obs,is_work,emp_w_hi=cpwm_cfg
             changed=False
             for h in range(na):
                 if not on[h]: continue
                 zm=(Z==h)
                 Fm_h=float(G[zm].max())/RA
                 if not (0.<Fm_h<cpwm_fm_lo): continue
-                if not (toa0>float(T[zm].mean())+.5 and float(Q[zm].sum())<-10. and float(R[zm].sum())<=1.): continue
+                if not ((cpwm_econ or toa0>float(T[zm].mean())+.5) and float(Q[zm].sum())<-10. and float(R[zm].sum())<=1.): continue
                 occ_m=zm&(n_obs>.5)
                 if cpwm_cg_max>0.:
                     if occ_m.any():
@@ -159,6 +172,7 @@ class Equipment:
                 if emp_m.any() and bool(np.any(Tf[emp_m]>Hi[emp_m]+cpwm_emp_tol_k)): continue
                 if is_work and (5.75<=cur_hr<6.25) and bool(np.any(Tf[zm]>Hi[zm]-cpwm_margin_k)): continue
                 on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.last_cpwm_sup+=1; changed=True
+                if Fm_h>=0.632: s.last_cpwm_hi_fm+=1
             if changed: mix,ts=supply()
         if hpwm_cfg is not None and on.any():
             hpwm_fm_lo,hpwm_margin_k,hpwm_emp_tol_k,hpwm_all_day,cur_hr,n_obs,emp_w_lo=hpwm_cfg
@@ -180,13 +194,15 @@ class Equipment:
                     on[h]=False; G[zm]=0.; R[zm]=0.; Q[zm]=0.; s.last_hpwm_sup+=1; changed=True
                 if changed: mix,ts=supply()
         if mu_db_cfg is not None and on.any():
-            mu_db_scale,cur_hr,n_obs=mu_db_cfg
+            mu_db_scale,mu_db_mode,cur_hr,n_obs=mu_db_cfg
             if mu_db_scale<1. and not (5.5<=cur_hr<6.25):
                 changed=False
                 lo_q=(Lo-Tf)/M.own; hi_q=np.maximum(lo_q,(Hi-Tf)/M.own)
                 for h in range(na):
                     if not on[h]: continue
                     zm=(Z==h)
+                    if mu_db_mode=='heat' and not (float(Q[zm].sum())>10. or float(R[zm].sum())>1.): continue
+                    if mu_db_mode=='cool' and not (float(Q[zm].sum())<-10. and float(R[zm].sum())<=1.): continue
                     Fm_h=float(G[zm].max())/RA
                     if not (0.<Fm_h<0.6325): continue
                     occ_m=zm&(n_obs>.5)
