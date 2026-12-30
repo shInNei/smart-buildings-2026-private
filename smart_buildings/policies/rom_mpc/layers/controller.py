@@ -23,7 +23,7 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         recourse=False,rec_lag=2.,rec_lag_hi=-1.,rec_beta=1.,rec_blend=0.,
          aft_taper=False,aft_start=15.,aft_floor=.25,
          wx_hl_days=0.,wx_persist_h=36.,
          tw_dp_cap=14.,tw_horizon_steps=16)
@@ -155,8 +155,8 @@ class Controller:
         alpha_t=COMFORT/np.maximum(1.+(E.sum(1)[:,None]-E),1.)
         S_h=np.maximum(np.diag(s.M.heat),1e-9); S_c=np.maximum(np.diag(s.M.air),1e-9)
         c_e_h=s.wG[ts_a,None]/S_h[None,:]; c_e_c=s.wE[ts_a,None]/(COP*S_c[None,:])
-        L_lag=s.cfg['rec_lag']; beta=s.cfg['rec_beta']; blend=s.cfg['rec_blend']
-        w_lin_h=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_h); w_lin_c=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_c)
+        L_lag=s.cfg['rec_lag']; L_lag_hi=s.cfg['rec_lag_hi'] if s.cfg['rec_lag_hi']>=0. else L_lag; beta=s.cfg['rec_beta']; blend=s.cfg['rec_blend']
+        w_lin_h=lam_t[:,None]*(alpha_t*L_lag+beta*c_e_h); w_lin_c=lam_t[:,None]*(alpha_t*L_lag_hi+beta*c_e_c)
         qcap_ref=reheat_limit(340.,285.); r_h=np.maximum(S_h*qcap_ref,.15); r_c=np.maximum(S_c*(2.*RA*10.),.15)
         wq_h=lam_t[:,None]*alpha_t/r_h[None,:]; wq_c=lam_t[:,None]*alpha_t/r_c[None,:]
         n_cur=np.where(seen[:,None],n_vec,0.); emp_mask=morn_work[:,None]&(n_cur<.5)
