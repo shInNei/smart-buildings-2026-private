@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         soft_hol=False,soft_hol_pre=False,soft_hol_odds=0.)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -161,6 +162,20 @@ class Controller:
         W_hi=np.where(emp_mask,(1.-blend)*(W_unloc+w_lin_c)+blend*W_v5,W_v5)
         Wq_lo=np.where(emp_mask,(1.-blend)*wq_h,0.)
         Wq_hi=np.where(emp_mask,(1.-blend)*wq_c,0.)
+        if s.cfg['soft_hol']:
+            p_hol_vec=np.zeros(len(ts_a))
+            if c<=0:
+                p0_td=s.cfg['holiday_monday'] if s.dow[k1]==0 else s.cfg['holiday_other']
+                if s.hour[k1]>=6.:
+                    odds_td=(p0_td/(1.-p0_td))*math.exp(min(s.zero*N/36.,50.)); ph_td=odds_td/(1.+odds_td)
+                else:
+                    ph_td=p0_td if s.cfg['soft_hol_pre'] else 0.
+                p_hol_vec=np.where(seen&s.work[ts_a],ph_td,p_hol_vec)
+            if s.cfg['soft_hol_pre']:
+                p0_fut=np.where(s.dow[ts_a]==0,s.cfg['holiday_monday'],s.cfg['holiday_other'])
+                p_hol_vec=np.where((~seen)&s.work[ts_a],p0_fut,p_hol_vec)
+            scale_h=(1.-p_hol_vec)[:,None]
+            W_lo=W_lo*scale_h; W_hi=W_hi*scale_h; Wq_lo=Wq_lo*scale_h; Wq_hi=Wq_hi*scale_h
         return Lo,Hi,W_lo,W_hi,Wq_lo,Wq_hi
     def forecast(s,ts):
         """outdoor temperature at the steps ts: what the same clock hours did over the last ten days of this episode, with a plain day-night wave of 4 K as one more day.
@@ -264,7 +279,8 @@ class Controller:
         if cnt>0 and s.dow[k]<5 and not s.work[k]: s.work[i:i+288]=True; (s._refresh_weights() if s.cfg['fix_gas'] else None)
         if s.zero:
             p=s.cfg['holiday_monday'] if s.dow[k]==0 else s.cfg['holiday_other']; people=s.nz*s.F.perz
-            if p/(1-p)*math.exp(min(s.zero*people/36.,50.))>s.cfg['holiday_odds']: s.work[k:i+288]=False; s.zero=0; (s._refresh_weights() if s.cfg['fix_gas'] else None)
+            odds_lim=s.cfg['soft_hol_odds'] if s.cfg['soft_hol_odds']>0 else s.cfg['holiday_odds']
+            if p/(1-p)*math.exp(min(s.zero*people/36.,50.))>odds_lim: s.work[k:i+288]=False; s.zero=0; (s._refresh_weights() if s.cfg['fix_gas'] else None)
     def encode(s,A):
         c=np.zeros(s.nc); d=np.zeros(s.nd,np.int32); c[s.ti]=(A['sat']-285)/10-1; c[s.pi]=A['pr']/1000-1; c[s.ri]=2*A['rec']-1; c[s.wi]=(A['tws']-310)/20-1; c[s.dpi]=A['dp']/10-1; c[s.di]=2*A['dam']-1; c[s.vi]=2*A['val']-1
         if not np.isfinite(c).all(): raise ValueError('non-finite action')
