@@ -4,7 +4,7 @@ import math,re
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from dispatch import *
-from planner import optimise
+from planner import optimise,optimise_tree
 from encoder import *
 from estimator import Filter,PERSON
 from tariffs import weights
@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         st_mpc=False,st_k=3,st_shared=1,st_hol=True,st_keep_lag=False)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -65,7 +66,7 @@ class Controller:
             g=Geometry(np.asarray(md['floor_plan']),np.asarray(md['zone_map'])); gm=np.sqrt(LO*HI); corner=lambda q:gm*(HI/LO)**(q*.38)
             b=ParamBasis(g,[corner(-1.),corner(1.)],(1.,.1,.01),tol=3e-4); b.slim()
             s.F=Filter(b,Z,na,FMAX,np.array([no(z)-1 for z in s.zones]))
-        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
+        s.F.fix_rebuild=bool(s.cfg['fix_rebuild']); s.area=s.F.area; s.k=0; s.known=0; s.job=None; s.ver=-1; s.zero=0; s.redo=0; s.hour=None; s.plan=None; s.pk=-99; s.planned_ver=-2; s.bias=np.zeros(nz); s.prev_pred=None; s.last_pred=None; s.prev_cnt=None; s.tree_plan=None; s.tree_mom=None; s.last_tree_Q=None; s.mem=Recall(md); Memory.source=s if Memory.fresh else None; Memory.fresh=False; s.F.who=s.who
         if cached is not None or getattr(b,'longest',0.)<15.: s.F.plan=(np.asarray(md['floor_plan']),np.asarray(md['zone_map']))      # the refinement runs inside ordinary steps (60 s limit): only where its longest uninterrupted portion is short on this machine
     # ---- calendar, people and weather
     def _refresh_weights(s):
@@ -172,12 +173,123 @@ class Controller:
     def gains(s,ts):
         """internal heat of every zone during the steps ts: equipment and lights at 10 W/m2 in office hours and a fifth of it otherwise, 70 W per person"""
         return 10*s.area*np.where(s.office[ts],1.,.2)[:,None]+PERSON*s.people(ts)[0]
+    def _tree_scenarios(s,step,k,t,n,b,mean):
+        """Build deterministic quantile + optional holiday scenario tree when building-wide occupancy uncertainty exists.
+        Returns None when K=1 fallback should be used (afternoons, weekends, or memory active)."""
+        cfg=s.cfg
+        if not cfg['st_mpc'] or s.mem.on: return None
+        N_cap=s.nz*s.perz; k1=max(s.known-1,0); today=k1-int(round((s.hour[k1]-6)*12))
+        c_obs,n_vec,known=(s.F.cnt[-1],s.n,s.n.sum()) if s.F.cnt and k1>=today else (0.,0*s.n,0.)
+        empty_slots=max(N_cap-int(round(known)),0)
+        in_work_morn=bool(s.work[k]) and (s.hour[k]<13.)
+        in_prestart=(not bool(s.office[k])) and bool(s.work[k:min(k+96,len(s.work))].any())
+        # Exact Bayesian holiday posterior for current/upcoming workday
+        p_hol=0.; target_day=-1
+        if in_work_morn:
+            target_day=today
+            if c_obs<=0 and s.hour[k]>=6.:
+                p0=cfg['holiday_monday'] if s.dow[k]==0 else cfg['holiday_other']
+                odds=(p0/(1.-p0))*math.exp(min(s.zero*N_cap/36.,50.)); p_hol=odds/(1.+odds)
+            elif c_obs<=0 and s.hour[k]<6.:
+                p_hol=cfg['holiday_monday'] if s.dow[k]==0 else cfg['holiday_other']
+        elif in_prestart:
+            nxt=np.flatnonzero(s.work[k:min(k+96,len(s.work))])
+            if len(nxt)>0:
+                kn=k+int(nxt[0]); target_day=kn-int(round((s.hour[kn]-6)*12))
+                p_hol=cfg['holiday_monday'] if s.dow[kn]==0 else cfg['holiday_other']
+        if not ((in_work_morn and (p_hol>0.005 or empty_slots>0)) or in_prestart): return None
+        # Stratification quantiles (exact normal z-scores, pure NumPy)
+        K_base=int(cfg['st_k'])
+        if K_base==3:
+            z_qs=np.array([-1.03643339,0.0,1.03643339]); w_base=np.array([0.25,0.50,0.25])
+        elif K_base==4:
+            z_qs=np.array([-1.15034938,-0.31863936,0.31863936,1.15034938]); w_base=np.full(4,0.25)
+        else:
+            from scipy.special import ndtri
+            u_q=(np.arange(K_base)+0.5)/K_base; z_qs=ndtri(u_q); w_base=np.full(K_base,1.0/K_base)
+        add_hol=bool(cfg['st_hol']) and (p_hol>0.005) and (target_day>=0)
+        pk=np.concatenate([w_base*(1.-p_hol),[p_hol]]) if add_hol else w_base.copy()
+        K_eff=len(pk)
+        ts=step+1; day=ts-np.round((s.hour[ts]-6)*12).astype(int); noon=day+84; inside=(s.work&s.open)[ts]
+        q=P_STAY; seen=day==today; at=np.where(seen,np.maximum(k1,day-1),day-1)
+        here=min(c_obs/known,1.) if known else 1.; p_new=max(c_obs-known,0.)/max(N_cap-known,1.)
+        A=np.maximum(np.minimum(ts,noon-1)-at,0); D=np.maximum(ts-np.maximum(noon-1,at),0)
+        p_vac=np.where(seen,(1.-(1.-p_new)*q**A)*q**D,(1.-q**A)*q**D)
+        M_vac=np.where(seen,float(empty_slots),float(N_cap))
+        E_stay=np.where(seen,known*here*(q**D),0.)
+        n_cur=np.where(seen[:,None],n_vec,0.); E_occ_z=n_cur*(here*(q**D))[:,None]
+        emp_slot_z=np.maximum(s.perz-n_cur,0.)
+        # Also prepare optional lag recourse arrays if st_keep_lag=True
+        if cfg['st_keep_lag']:
+            Lo_r,Hi_r,wl_r,wh_r,wql_r,wqh_r=s.band_recourse(ts)
+        else:
+            Lo_r=np.where(inside,COLD,cfg['frost'] or -FAR); Hi_r=np.where(inside,HOT,FAR)
+        Lo=np.maximum.reduceat(Lo_r,t[:-1]-k); Hi=np.minimum.reduceat(Hi_r,t[:-1]-k)
+        part=((step+1-np.repeat(t[:-1],n))/np.repeat(b,n))[:,None]
+        def _agg(w_arr):
+            Wa=mean(w_arr*part); Wa[:-1]+=(mean(w_arr*(1-part))*b[:,None])[1:]/b[:-1,None]; return Wa
+        J=len(b); nz=s.nz; base_eq=10*s.area*np.where(s.office[step],1.,.2)[:,None]
+        W_k=np.zeros((K_eff,J,nz)); Wh_k=np.zeros((K_eff,J,nz)); Wql_k=np.zeros((K_eff,J,nz)); Wqh_k=np.zeros((K_eff,J,nz)); heat_k=np.zeros((K_eff,J,nz))
+        mu_v=M_vac*p_vac; sig_v=np.sqrt(np.maximum(M_vac*p_vac*(1.-p_vac),0.))
+        for bi in range(K_eff):
+            is_hol=add_hol and (bi==K_eff-1)
+            if is_hol:
+                dN=mu_v.copy(); hol_mask=(day==target_day)
+                dN[hol_mask]=0.; E_occ_b=np.where(hol_mask[:,None],0.,E_occ_z); E_stay_b=np.where(hol_mask,0.,E_stay); ins_b=inside&(~hol_mask)
+            else:
+                dN=np.clip(mu_v+z_qs[bi]*sig_v,0.,M_vac); E_occ_b=E_occ_z; E_stay_b=E_stay; ins_b=inside
+            N_b=(E_stay_b+dN)*ins_b
+            E_emp_b=emp_slot_z*(dN/np.maximum(M_vac,1.))[:,None]
+            E_b=(E_occ_b+E_emp_b)*ins_b[:,None]
+            # Exact coupled branch comfort denominator: COMFORT / max(N_b, 1)
+            w_b=E_b*(COMFORT*ins_b*(N_b>1e-6)/np.maximum(N_b,1.))[:,None]
+            if cfg['frost']>0: w_b[~ins_b]=COMFORT/nz
+            if cfg['st_keep_lag'] and not is_hol:
+                # Blend Stage-1 / empty morning zones with 3-step lag recourse weights
+                morn_emp=ins_b[:,None]&(s.hour[ts]<13.)[:,None]&(n_cur<.5)
+                wl_b=np.where(morn_emp,wl_r,w_b); wh_b=np.where(morn_emp,wh_r,w_b)
+                wql_b=np.where(morn_emp,wql_r,0.); wqh_b=np.where(morn_emp,wqh_r,0.)
+                W_k[bi]=_agg(wl_b); Wh_k[bi]=_agg(wh_b); Wql_k[bi]=_agg(wql_b); Wqh_k[bi]=_agg(wqh_b)
+            else:
+                Wa=_agg(w_b); W_k[bi]=Wa; Wh_k[bi]=Wa
+            heat_k[bi]=mean(base_eq+PERSON*E_b)
+        if not (W_k.any() or Wh_k.any() or Wql_k.any() or Wqh_k.any()): return None
+        return pk,W_k,Wh_k,Wql_k,Wqh_k,heat_k,Lo,Hi
     # ---- Layer 4: inputs of the plan. Every input of a block is the mean over its steps
     def replan(s,x,toa,wat,k):
         """plan from the start of step k with zone state x; k is the present step, or the next one when the plan is made in the background"""
         M=s.M; cfg=s.cfg; nz=s.nz; na=s.na; t=[k]; f32=lambda a:np.ascontiguousarray(a,dtype=np.float32); old=s.plan; s.plan=None; s.pk=k; s.planned_ver=s.ver
         while t[-1]<k+cfg['horizon']: o=t[-1]-k; z=1 if o<6 else 3 if o<36 else 6 if o<84 else 12 if o<144 else 24; t.append(((t[-1]+s.first)//z+1)*z-s.first)      # blocks follow the clock and grow with the distance
         t=np.array(t); i=np.arange(k+1,t[-1]); c=s.office; t=np.union1d(t,i[(c[i]&~c[i+1])|(c[i]&~c[i-1])]); n=np.diff(t); b=n.astype(float); J=len(b); step=np.arange(k,t[-1]); mean=lambda a:(np.add.reduceat(a,t[:-1]-k,0).T/b).T
+        tree=s._tree_scenarios(step,k,t,n,b,mean) if cfg['st_mpc'] else None
+        if tree is not None:
+            pk,W_k,Wh_k,Wql_k,Wqh_k,heat_k,Lo,Hi=tree; K_eff=len(pk)
+            out=mean(s.forecast(step)); wE=mean(s.wE[step+1]); wG=mean(s.wG[step+1])
+            mid=.5*(t[1:]+t[:-1]); Q_k=np.zeros((K_eff,J,nz),np.float32); mo_k=np.zeros((K_eff,J,nz),np.float32); ve_k=np.zeros((K_eff,J,nz),np.float32)
+            go=(cfg['cold'],cfg['lr_cold'],.03,0)
+            if s.tree_plan is not None and s.tree_plan[0].shape[0]==K_eff:
+                ti=np.clip(np.searchsorted(s.tree_plan[1],mid,side='right')-1,0,s.tree_plan[0].shape[1]-1)
+                Q_k=s.tree_plan[0][:,ti].copy(); mo_k=s.tree_mom[0][:,ti].copy(); ve_k=s.tree_mom[1][:,ti].copy(); go=(cfg['warm'],cfg['lr'],cfg['lr_end'],100000)
+            elif old is not None:
+                ti=np.clip(np.searchsorted(old[1],mid,side='right')-1,0,len(old[0])-1)
+                Q_k=np.broadcast_to(f32(old[0][ti])[None,:,:],(K_eff,J,nz)).copy()
+                mo_k=np.broadcast_to(f32(s.mom[0][ti])[None,:,:],(K_eff,J,nz)).copy()
+                ve_k=np.broadcast_to(f32(s.mom[1][ti])[None,:,:],(K_eff,J,nz)).copy()
+                go=(cfg['warm'],cfg['lr'],cfg['lr_end'],100000)
+            if np.abs(s.red[2]@f32(s.red[0].T@x)-M.se@x).max()>.02: s.red=shrink(M,x); s.renew+=1
+            V,lr,se,ap,uq,am=s.red; l1=1/(1+lr); lb=f32(l1**b[:,None]); geo=f32((1-l1**b[:,None])/np.maximum(lr,1e-9)); xr=f32(V.T@x)
+            water=np.minimum(349.,wat+HEATUP*np.maximum(mid-s.known-1,0))
+            rho=(TD-.7*COLD-.3*toa)/(TD-COLD); ah=f32(rho*uq-(rho-1)*ap) if rho>1 else ap
+            air=.7*max((se@xr).mean(),289.)+.3*out; qcap=reheat_limit(water,air)
+            F0_k=f32(np.outer(out,am)[None,:,:]+np.einsum('kjz,zm->kjm',heat_k,uq))
+            iters_tree=max(60,int(round(go[0]/math.sqrt(K_eff))))
+            Qb_k,Tb_k,_,mu,own,mo_k,ve_k=optimise_tree(xr,lb,geo,se,ap,ah,F0_k,Q_k,pk,out,wE,wG,W_k,Lo,Hi,M.zahu,na,b,iters_tree,qcap,go[1],s.area*60.,mo_k,ve_k,go[3],np.full(J,cfg['run']),4,go[2],W_hi_k=Wh_k,Wq_lo_k=Wql_k,Wq_hi_k=Wqh_k,n_shared=cfg['st_shared'])
+            s.tree_plan=(Qb_k,t); s.tree_mom=(mo_k,ve_k); s.last_tree_Q=Qb_k
+            # Weighted average trajectory for dispatch ahead tank lookahead & warm-start handoff
+            Q_nom=np.tensordot(pk,Qb_k,axes=(0,0)).astype(np.float32); T_nom=np.tensordot(pk,Tb_k,axes=(0,0)).astype(np.float32)
+            mo_nom=np.tensordot(pk,mo_k,axes=(0,0)).astype(np.float32); ve_nom=np.tensordot(pk,ve_k,axes=(0,0)).astype(np.float32)
+            s.mom=(mo_nom,ve_nom); s.air=air; s.plan=(Q_nom,t,mu,own,T_nom)
+            return
         if cfg['recourse']:
             Lo,Hi,w_lo,w_hi,wq_lo,wq_hi=s.band_recourse(step+1)
             if not (w_lo.any() or w_hi.any() or wq_lo.any() or wq_hi.any()): return

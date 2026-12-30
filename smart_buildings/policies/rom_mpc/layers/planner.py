@@ -183,3 +183,125 @@ def optimise(x0,lamb,geo,se,ap,ah,F0,Q,toa,wE,wG,W,Lo,Hi,Z,na,b,iters,qcap,lr0,s
     Wh=W if W_hi is None else W_hi; Wql=np.zeros_like(W) if Wq_lo is None else Wq_lo; Wqh=np.zeros_like(W) if Wq_hi is None else Wq_hi
     Qb,Tb,best,mu,own,mo,ve=descend(x0,lamb,geo,c(se[o]),c(ap[o]),c(ah[o]),F0,c(Q[:,o]),toa,wE,wG,c(W[:,o]),c(Wh[:,o]),c(Wql[:,o]),c(Wqh[:,o]),Lo,Hi,ptr,b,iters,qcap,lr0,c(sc[o]),c(mo[:,o]),c(ve[:,o]),n0,f0,every,end,b1,b2,rv)
     return c(Qb[:,i]),c(Tb[:,i]),best,c(mu[:,i]),c(own[:,i]),c(mo[:,i]),c(ve[:,i])
+
+@nb.njit(cache=True,fastmath=True,nogil=True)
+def descend_tree(x0,lamb,geo,se,ap,ah,F0_k,Q_k,pk,toa,wE,wG,W_k,W_hi_k,Wq_lo_k,Wq_hi_k,Lo,Hi,ptr,b,iters,qcap,lr0,sc,mo_k,ve_k,n0,f0,every,end,b1,b2,rv,n_shared):
+    """Multi-stage Scenario-Tree Adam solver with exact non-anticipativity on blocks 0..n_shared-1
+    and independent wait-and-see recourse trajectories on blocks n_shared..J-1."""
+    f=np.float32; K,J,nz=Q_k.shape; m=len(x0); na=len(ptr)-1; near=min(J,NEAR); best=1e18; use_rho=len(rv)==J
+    S_blk=min(max(n_shared,1),J)
+    X=np.empty((J,m),f); L=np.empty((J,m),f); GL=np.empty((J,m),f)
+    gQ=np.zeros((J,nz),f); gT=np.zeros((J,nz),f); gC=np.zeros((near,nz),f)
+    grad_k=np.empty((K,J,nz),f); mu=np.zeros((J,nz),f); own=np.zeros((near,nz),f)
+    T0=se@x0; Qb_k=Q_k.copy(); Tb_k=np.zeros((K,J,nz),f)
+    rec=np.full((K,J,na),.7); si=np.zeros((K,J,na),np.int64); peak=np.zeros((J,na))
+    ret=np.empty((K,J,na)); passive=np.zeros((K,J,nz),np.bool_); value=np.zeros((K,J,nz))
+    Fw=np.empty(nz); Tm=np.empty(nz); Tb0=np.empty(nz); gq=np.empty(nz); gm=np.empty(nz); gr=np.empty(nz); qd=np.empty(nz)
+    sT=np.ascontiguousarray(se.T); aT=np.ascontiguousarray(ap.T); hT=np.ascontiguousarray(ah.T)
+    T_cur=np.empty((K,J,nz),f)
+    for k in range(K):
+        for a in range(na): ret[k,:,a]=T0[ptr[a]:ptr[a+1]].mean()
+        # Ensure exact initial non-anticipativity on shared blocks
+        if k>0:
+            for j in range(S_blk):
+                for z in range(nz):
+                    Q_k[k,j,z]=Q_k[0,j,z]; mo_k[k,j,z]=mo_k[0,j,z]; ve_k[k,j,z]=ve_k[0,j,z]
+    for it in range(iters):
+        c_tot=0.; late=it>=iters//2; nl=iters-iters//2
+        for k in range(K):
+            wk=pk[k]; Q=Q_k[k]; F0=F0_k[k]; W=W_k[k]; Wh=W_hi_k[k]; Wql=Wq_lo_k[k]; Wqh=Wq_hi_k[k]
+            neg=False
+            for j in range(J):
+                for z in range(nz):
+                    if Q[j,z]<0: neg=True
+            Qp=np.maximum(Q,f(0.))
+            if use_rho: U=rv[:,None]*(Qp@ah)-(rv[:,None]-f(1.))*(Qp@ap)
+            else: U=Qp@ah
+            if neg: U+=np.minimum(Q,f(0.))@ap
+            for i in range(m): X[0,i]=lamb[0,i]*x0[i]+geo[0,i]*(F0[0,i]+U[0,i])
+            for j in range(1,J):
+                for i in range(m): X[j,i]=lamb[j,i]*X[j-1,i]+geo[j,i]*(F0[j,i]+U[j,i])
+            T=X@sT; T_cur[k]=T; ck=0.; gT[:]=0; gC[:]=0
+            for j in range(J):
+                bj=b[j]; e1=(bj+1)/(2*bj)
+                for z in range(nz): old=T[j-1,z] if j>0 else T0[z]; Tm[z]=e1*T[j,z]+(1-e1)*old; Tb0[z]=e1*old+(1-e1)*T[j,z]; qd[z]=Q[j,z]
+                for a in range(na):
+                    p,e=ptr[a],ptr[a+1]
+                    if it%every==0: rec[k,j,a],si[k,j,a]=equip(qd[p:e],Tm[p:e],toa[j],wE[j],wG[j],f0[j],-1 if it%48==0 else si[k,j,a],Fw[p:e],ret[k,j,a],passive[k,j,p:e],value[k,j,p:e])
+                    h,peak[j,a],ret[k,j,a]=cost_grad(qd[p:e],Tm[p:e],Tb0[p:e],toa[j],wE[j],wG[j],qcap[j],rec[k,j,a],SAT[si[k,j,a]],gq[p:e],gm[p:e],gr[p:e],f0[j],Fw[p:e],ret[k,j,a]); ck+=bj*h
+                    ts=min(rec[k,j,a]*ret[k,j,a]+(1-rec[k,j,a])*toa[j],SAT[si[k,j,a]]); least=floor(peak[j,a],f0[j])
+                    for z in range(p,e):
+                        passive[k,j,z]=qd[z]<0 and Fw[z]<=least*1.001 or (passive[k,j,z] and qd[z]<0 and Tm[z]-ts<.5)
+                        if passive[k,j,z] and Tm[z]-ts<.5 and j>=S_blk: Q[j,z]=max(Q[j,z],f(-least*RA*max(Tm[z]-ts,0.))); mo_k[k,j,z]=0.
+                for z in range(nz):
+                    gT[j,z]+=f(bj*(e1*gm[z]+(1-e1)*gr[z])); gQ[j,z]=f(bj*gq[z])
+                    if j<near: gC[j,z]+=f(e1*bj*gm[z])
+                    if j>0: gT[j-1,z]+=f(bj*((1-e1)*gm[z]+e1*gr[z]))
+                    if W[j,z]>0 or Wh[j,z]>0 or Wql[j,z]>0 or Wqh[j,z]>0:
+                        for side in (-1.,1.):
+                            d=Lo[j]-T[j,z] if side<0 else T[j,z]-Hi[j]
+                            if d>0:
+                                wl=W[j,z] if side<0 else Wh[j,z]
+                                wq=Wql[j,z] if side<0 else Wqh[j,z]
+                                g=f(0.)
+                                if wl>0:
+                                    ck+=bj*wl*(d-.02 if d>.04 else d*d/.08); g+=f(side*bj*wl*(1. if d>.04 else d/.04))
+                                if wq>0:
+                                    ck+=bj*.5*wq*d*d; g+=f(side*bj*wq*d)
+                                gT[j,z]+=g
+                                if j<near: gC[j,z]+=g
+            c_tot+=wk*ck
+            S=gT@se
+            for i in range(m): L[J-1,i]=S[J-1,i]; GL[J-1,i]=geo[J-1,i]*S[J-1,i]
+            for j in range(J-2,-1,-1):
+                for i in range(m): L[j,i]=S[j,i]+lamb[j+1,i]*L[j+1,i]; GL[j,i]=geo[j,i]*L[j,i]
+            if use_rho:
+                MH_u=GL@hT; MH_a=GL@aT; MH=rv[:,None]*MH_u-(rv[:,None]-f(1.))*MH_a; MC=MH_a if neg else MH
+            else:
+                MH=GL@hT; MC=GL@aT if neg else MH
+            if late:
+                Sc=gC@se
+                for j in range(near):
+                    for i in range(m): Sc[j,i]*=geo[j,i]
+                Cc=Sc@aT
+                if use_rho: Ch=rv[:near,None]*(Sc@hT)-(rv[:near,None]-f(1.))*Cc
+                else: Ch=Sc@hT
+                for j in range(near):
+                    for z in range(nz): own[j,z]-=f(wk)*(Cc[j,z] if Q[j,z]<0 else Ch[j,z])/f(b[j])/nl
+            for j in range(J):
+                ib=f(1/b[j])
+                for z in range(nz):
+                    q=Q[j,z]; mj=MC[j,z] if q<0 else MH[j,z]; grad_k[k,j,z]=(gQ[j,z]+mj)*ib; value[k,j,z]=max(mj*ib,f(0.))
+                    if late: mu[j,z]-=f(wk)*mj*ib/nl
+        if c_tot<best:
+            best=c_tot; Qb_k[:]=Q_k; Tb_k[:]=T_cur
+        lr=lr0*(.5*(1+np.cos(np.pi*it/iters))+end); c1=1/(1-b1**(n0+it+1)); c2=1/(1-b2**(n0+it+1))
+        # Stage-1 shared blocks: probability-weighted gradient, identical update across all branches
+        for j in range(S_blk):
+            qc=f(qcap[j])
+            for z in range(nz):
+                g_sh=f(0.)
+                for k in range(K): g_sh+=f(pk[k])*grad_k[k,j,z]
+                q=Q_k[0,j,z]; mo_k[0,j,z]=b1*mo_k[0,j,z]+(1-b1)*g_sh; ve_k[0,j,z]=b2*ve_k[0,j,z]+(1-b2)*g_sh*g_sh
+                n=f(q-lr*sc[z]*mo_k[0,j,z]*c1/(np.sqrt(ve_k[0,j,z]*c2)+1e-12))
+                if q*n<0: n=f(0.)
+                nv=min(n,qc)
+                for k in range(K): Q_k[k,j,z]=nv; mo_k[k,j,z]=mo_k[0,j,z]; ve_k[k,j,z]=ve_k[0,j,z]
+        # Stage-2 independent blocks: each branch adapts freely to its own occupancy realization
+        for k in range(K):
+            for j in range(S_blk,J):
+                qc=f(qcap[j])
+                for z in range(nz):
+                    g=grad_k[k,j,z]; q=Q_k[k,j,z]; mo_k[k,j,z]=b1*mo_k[k,j,z]+(1-b1)*g; ve_k[k,j,z]=b2*ve_k[k,j,z]+(1-b2)*g*g
+                    n=f(q-lr*sc[z]*mo_k[k,j,z]*c1/(np.sqrt(ve_k[k,j,z]*c2)+1e-12))
+                    if q*n<0: n=f(0.)
+                    Q_k[k,j,z]=min(n,qc)
+    return Qb_k,Tb_k,best,mu,own,mo_k,ve_k
+
+def optimise_tree(x0,lamb,geo,se,ap,ah,F0_k,Q_k,pk,toa,wE,wG,W_k,Lo,Hi,Z,na,b,iters,qcap,lr0,sc,mo_k,ve_k,n0,f0,every=4,end=.03,b1=.9,b2=.98,rho_vec=None,W_hi_k=None,Wq_lo_k=None,Wq_hi_k=None,n_shared=1):
+    """Multi-stage Scenario-Tree wrapper around descend_tree."""
+    o=np.argsort(Z,kind='stable'); i=np.argsort(o,kind='stable'); ptr=np.concatenate([[0],np.cumsum(np.bincount(Z,minlength=na))]).astype(np.int64); c=np.ascontiguousarray
+    rv=np.empty(0,dtype=np.float32) if rho_vec is None else np.ascontiguousarray(rho_vec,dtype=np.float32)
+    Wh=W_k if W_hi_k is None else W_hi_k; Wql=np.zeros_like(W_k) if Wq_lo_k is None else Wq_lo_k; Wqh=np.zeros_like(W_k) if Wq_hi_k is None else Wq_hi_k
+    Qb_k,Tb_k,best,mu,own,mo_k,ve_k=descend_tree(x0,lamb,geo,c(se[o]),c(ap[o]),c(ah[o]),c(F0_k),c(Q_k[:,:,o]),np.ascontiguousarray(pk,dtype=np.float64),toa,wE,wG,c(W_k[:,:,o]),c(Wh[:,:,o]),c(Wql[:,:,o]),c(Wqh[:,:,o]),Lo,Hi,ptr,b,iters,qcap,lr0,c(sc[o]),c(mo_k[:,:,o]),c(ve_k[:,:,o]),n0,f0,every,end,b1,b2,rv,int(n_shared))
+    return c(Qb_k[:,:,i]),c(Tb_k[:,:,i]),best,c(mu[:,i]),c(own[:,i]),c(mo_k[:,:,i]),c(ve_k[:,:,i])
