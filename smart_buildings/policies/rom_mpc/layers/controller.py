@@ -23,7 +23,10 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         aft_taper=False,aft_start=15.,aft_floor=.25,
+         wx_hl_days=0.,wx_persist_h=36.,
+         tw_dp_cap=14.,tw_horizon_steps=16)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -167,7 +170,12 @@ class Controller:
         The difference of the present reading to these days fades with a time constant of 36 hours"""
         k=s.known; ts=np.asarray(ts); wave=lambda q:4*np.cos(2*np.pi*(s.hour[0]+q/12.-15.)/24); d=wave(ts)-wave(k); lag=(ts-k)%288
         past=k-288*np.arange(1,min(k//288,10)+1); n=len(past)
-        if n: d=(d+(s.toa[past[:,None]+lag]-s.toa[past][:,None]).sum(0))/(n+1)-(s.toa[k]-s.toa[past].mean())*(1-np.exp(-(ts-k)/432.))*n/(n+1)
+        if n:
+            if s.cfg['wx_hl_days']>0.:
+                wt=np.power(.5,(np.arange(1,n+1,dtype=float)-1.)/s.cfg['wx_hl_days']); ws=float(wt.sum())
+                d=(d+(wt[:,None]*(s.toa[past[:,None]+lag]-s.toa[past][:,None])).sum(0))/(ws+1.)-(s.toa[k]-float((wt*s.toa[past]).sum()/ws))*(1-np.exp(-(ts-k)/max(s.cfg['wx_persist_h']*12.,1.)))*ws/(ws+1.)
+            else:
+                d=(d+(s.toa[past[:,None]+lag]-s.toa[past][:,None]).sum(0))/(n+1)-(s.toa[k]-s.toa[past].mean())*(1-np.exp(-(ts-k)/432.))*n/(n+1)
         return s.toa[k]+d
     def gains(s,ts):
         """internal heat of every zone during the steps ts: equipment and lights at 10 W/m2 in office hours and a fifth of it otherwise, 70 W per person"""
@@ -180,6 +188,14 @@ class Controller:
         t=np.array(t); i=np.arange(k+1,t[-1]); c=s.office; t=np.union1d(t,i[(c[i]&~c[i+1])|(c[i]&~c[i-1])]); n=np.diff(t); b=n.astype(float); J=len(b); step=np.arange(k,t[-1]); mean=lambda a:(np.add.reduceat(a,t[:-1]-k,0).T/b).T
         if cfg['recourse']:
             Lo,Hi,w_lo,w_hi,wq_lo,wq_hi=s.band_recourse(step+1)
+            if cfg['aft_taper'] and not s.mem.on:
+                hr_s=s.hour[step+1]; wk_s=s.work[step+1]; a0=cfg['aft_start']; af=cfg['aft_floor']
+                fut=np.arange(len(step))>=1; aft_m=fut&wk_s&(hr_s>=a0)&(hr_s<19.)
+                if aft_m.any():
+                    tap=np.where(aft_m,1.-(1.-af)*np.clip((hr_s-a0)/max(19.-a0,1e-6),0.,1.),1.)[:,None]
+                    occ_z=(s.n>.5)[None,:] if (s.hour[k]>=a0 and s.work[k]) else np.ones((1,nz),bool)
+                    scl=np.where(occ_z,tap,1.)
+                    w_lo=w_lo*scl; w_hi=w_hi*scl
             if not (w_lo.any() or w_hi.any() or wq_lo.any() or wq_hi.any()): return
             Lo=np.maximum.reduceat(Lo,t[:-1]-k); Hi=np.minimum.reduceat(Hi,t[:-1]-k); part=((step+1-np.repeat(t[:-1],n))/np.repeat(b,n))[:,None]
             def _agg(w_arr):
@@ -233,8 +249,8 @@ class Controller:
             if s.work[k+1] and 6<=s.hour[k+1]<13 and not s.certain(k): Hi=Hi-cfg['arrivals']*PERSON*np.diag(M.heat)*(s.people([k])[0][0]<s.perz-.2)
         if s.plan is not None:      # planned heat and its price. What this step itself does to comfort and airflow is counted below, so that its part of the price is left out
             Q,t,m,own,_=s.plan; j=np.searchsorted(t,k+1)-1; qs=Q[j].astype(float); mu=(m[j]-(own[j]/(t[j+1]-t[j]) if j<len(own) else 0)).astype(float)
-            i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+16)      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room
-        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead)
+            i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+cfg['tw_horizon_steps'])      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room
+        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,tw_dp_cap=cfg['tw_dp_cap'])
     # ---- one policy step
     def get_action(s,obs):
         s.collect(); s.known=s.k; o=np.asarray(obs,float); T=o[s.oT]; T=np.where((T>150)&(T<450),T,T*s.ts+s.tm); toa=float(o[s.oO]); wat=float(o[s.oW]); cnt=float(round(o[s.oN]))

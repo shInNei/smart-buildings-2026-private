@@ -82,6 +82,30 @@ class RomMpcRecBlend50Policy(RomMpcV5CleanPolicy):
     CFG_OVERRIDES = {"recourse": True, "rec_lag": 2.0, "rec_beta": 1.0, "rec_blend": 0.5}
 
 
+class RomMpcAft16F30Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "aft_taper": True, "aft_start": 16.0, "aft_floor": 0.30}
+
+
+class RomMpcAft15F20Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "aft_taper": True, "aft_start": 15.0, "aft_floor": 0.20}
+
+
+class RomMpcWxHl3Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "wx_hl_days": 3.0, "wx_persist_h": 24.0}
+
+
+class RomMpcWxHl5Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "wx_hl_days": 5.0, "wx_persist_h": 36.0}
+
+
+class RomMpcTwDp16Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "tw_dp_cap": 16.0, "tw_horizon_steps": 16}
+
+
+class RomMpcTwDp18H12Policy(RomMpcV5CleanPolicy):
+    CFG_OVERRIDES = {"recourse": True, "rec_lag": 3.0, "rec_beta": 1.0, "rec_blend": 0.0, "tw_dp_cap": 18.0, "tw_horizon_steps": 12}
+
+
 __all__ = [
     "Budget",
     "Guarded",
@@ -101,4 +125,10 @@ __all__ = [
     "RomMpcRecL3Policy",
     "RomMpcRecL2B3Policy",
     "RomMpcRecBlend50Policy",
+    "RomMpcAft16F30Policy",
+    "RomMpcAft15F20Policy",
+    "RomMpcWxHl3Policy",
+    "RomMpcWxHl5Policy",
+    "RomMpcTwDp16Policy",
+    "RomMpcTwDp18H12Policy",
 ]

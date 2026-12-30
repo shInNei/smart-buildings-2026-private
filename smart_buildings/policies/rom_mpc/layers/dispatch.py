@@ -105,7 +105,7 @@ class Model:
 class Equipment:
     """one step of the plant: the search above, then a Newton correction on the exact coupled response of the building"""
     def __init__(s,M): s.M=M
-    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead):
+    def act(s,x,T,wat,toa0,toa1,gains,Lo,Hi,W,wE,wG,qs,mu,ka,ahead,tw_dp_cap=14.):
         """Lo..Hi: comfort band at the end of the step, W: expected loss per K outside of it, qs, mu, ka: planned heat, its price and the slope of that price,
         ahead: reheat duty of the next 24 hours per block and zone, supply air temperature, steps of the block, block within the next hour and a half"""
         M=s.M; nz,na,Z=M.nz,M.na,M.zahu; Tf=M.free(x,toa0,gains); Te=Tf; c=np.ascontiguousarray; site=(float(toa0),float(toa1),float(wE),float(wG),float(wat))
@@ -132,7 +132,7 @@ class Equipment:
         u=R/np.maximum(wat-ts,1.)/KV; dp=np.clip(u.max()**2*1.0001,.02,20.); valve=np.clip(u/np.sqrt(dp),0,1); tank=310.
         if ahead is not None and max(ahead[0].max(),R.max())>0:      # tank temperature: pump power of the coming day against the standing loss of a hotter tank; the peaks of the next hour and a half have to be possible
             q,air,b,near=ahead; t=np.arange(310.,350.1,2.); U=q[None]/(KV*np.maximum(t[:,None]-air,1.))[:,:,None]; d=np.maximum(U.max(2)**2,.02); pump=(3.06*U.sum(2)*d*b).sum(1)/b.sum()
-            peak=np.maximum((R/(KV*np.maximum(t[:,None]-ts,1.))).max(1)**2,d[:,near].max(1)); tank=t[(wE*pump+wG*6.25*t+np.maximum(peak-14.,0)).argmin()]
+            peak=np.maximum((R/(KV*np.maximum(t[:,None]-ts,1.))).max(1)**2,d[:,near].max(1)); tank=t[(wE*pump+wG*6.25*t+np.maximum(peak-tw_dp_cap,0)).argmin()]
             use=q.sum(1); start=np.append(np.cumsum(b)-b,1e9)[np.append(use>.02*use.max(),True).argmax()]
             if R.max()<=0 and start>(tank-wat)/HEATUP+2: tank=310.      # nobody needs hot water yet, and there is time left to heat it
         damper=np.where(on[Z],np.clip(G/RA/(2*np.sqrt(pr[Z]/2000)),.1,1),.1)
