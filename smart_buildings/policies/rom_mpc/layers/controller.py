@@ -23,7 +23,7 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,rec_jensen=False,
          st_mpc=False,st_k=3,st_shared=1,st_hol=True,st_keep_lag=False)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
@@ -150,7 +150,13 @@ class Controller:
         p_empty_before=np.power(np.maximum(1.-p_new,0.)*(q**A),s.perz)
         lam_t=np.where(morn_work,p_empty_before*(1.-q**s.perz),0.)
         W_unloc=COMFORT*(s.perz*p_new)[:,None]*(anybody/np.maximum(E.sum(1),1e-9))[:,None]
-        alpha_t=COMFORT/np.maximum(1.+(E.sum(1)[:,None]-E),1.)
+        if s.cfg['rec_jensen']:
+            a_arr=np.where(seen,int(round(known)),0); M_arr=np.maximum(N-s.perz-a_arr,0)
+            p_oth=np.where(seen,1.-(1.-p_new)*(q**A),1.-(q**A)); u_row=_GL_U[None,:]
+            inv_E=(np.power(u_row,a_arr[:,None])*np.power(1.-p_oth[:,None]+p_oth[:,None]*u_row,M_arr[:,None]))@_GL_WU
+            alpha_t=(COMFORT*inv_E)[:,None]
+        else:
+            alpha_t=COMFORT/np.maximum(1.+(E.sum(1)[:,None]-E),1.)
         S_h=np.maximum(np.diag(s.M.heat),1e-9); S_c=np.maximum(np.diag(s.M.air),1e-9)
         c_e_h=s.wG[ts_a,None]/S_h[None,:]; c_e_c=s.wE[ts_a,None]/(COP*S_c[None,:])
         L_lag=s.cfg['rec_lag']; beta=s.cfg['rec_beta']; blend=s.cfg['rec_blend']
