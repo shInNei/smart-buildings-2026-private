@@ -24,7 +24,9 @@ CFG=dict(background=True,                                                       
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
          recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
-         cpwm=False,cpwm_fm_lo=.50,cpwm_margin_k=.15,cpwm_emp_tol_k=.15)
+         cpwm=False,cpwm_fm_lo=.50,cpwm_margin_k=.15,cpwm_emp_tol_k=.15,cpwm_cg_max=0.,cpwm_cg_ratio=.8,
+         hpwm=False,hpwm_fm_lo=.632,hpwm_margin_k=.05,hpwm_emp_tol_k=.15,
+         ka_off_scale=1.)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -229,16 +231,18 @@ class Controller:
             (Lo,),(Hi,),(W_lo,),(W_hi,),(Wq_lo,),(Wq_hi,)=s.band_recourse([k+1]); Lo=Lo+cfg['margin']-np.minimum(s.bias,0); Hi=Hi-cfg['margin']-np.maximum(s.bias,0)
             if s.work[k+1] and 6<=s.hour[k+1]<13 and not s.certain(k): Hi=Hi-cfg['arrivals']*PERSON*np.diag(M.heat)*(s.people([k])[0][0]<s.perz-.2)
             d_lo=np.maximum(0.,Lo-T); d_hi=np.maximum(0.,T-Hi); W=np.minimum(np.where(d_lo>=d_hi,W_lo+Wq_lo*d_lo,W_hi+Wq_hi*d_hi),COMFORT)
-            emp_w_hi=(W_hi>0.)|(Wq_hi>0.)
+            emp_w_hi=(W_hi>0.)|(Wq_hi>0.); emp_w_lo=(W_lo>0.)|(Wq_lo>0.)
         else:
             (Lo,),(Hi,),(W,)=s.band([k+1]); Lo=Lo+cfg['margin']-np.minimum(s.bias,0); Hi=Hi-cfg['margin']-np.maximum(s.bias,0)
             if s.work[k+1] and 6<=s.hour[k+1]<13 and not s.certain(k): Hi=Hi-cfg['arrivals']*PERSON*np.diag(M.heat)*(s.people([k])[0][0]<s.perz-.2)
-            emp_w_hi=(W>0.)
+            emp_w_hi=(W>0.); emp_w_lo=(W>0.)
         if s.plan is not None:      # planned heat and its price. What this step itself does to comfort and airflow is counted below, so that its part of the price is left out
             Q,t,m,own,_=s.plan; j=np.searchsorted(t,k+1)-1; qs=Q[j].astype(float); mu=(m[j]-(own[j]/(t[j+1]-t[j]) if j<len(own) else 0)).astype(float)
             i=slice(j,max(np.searchsorted(t,k+288),j+1)); ahead=(np.maximum(Q[i],0)*(np.maximum(TD-s.air[i],0)/(TD-COLD))[:,None],s.air[i],np.diff(t)[i]*1.,t[i]<k+16)      # duty of the reheat coils in the next 24 hours: they also warm the supply air up to the room
-        cpwm_cfg=(cfg['cpwm_fm_lo'],cfg['cpwm_margin_k'],cfg['cpwm_emp_tol_k'],float(s.hour[k]),s.n,bool(s.work[k]),emp_w_hi) if cfg['cpwm'] else None
-        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,cpwm_cfg=cpwm_cfg)
+        cpwm_cfg=(cfg['cpwm_fm_lo'],cfg['cpwm_margin_k'],cfg['cpwm_emp_tol_k'],cfg['cpwm_cg_max'],cfg['cpwm_cg_ratio'],float(s.hour[k]),s.n,bool(s.work[k]),emp_w_hi) if cfg['cpwm'] else None
+        hpwm_cfg=(cfg['hpwm_fm_lo'],cfg['hpwm_margin_k'],cfg['hpwm_emp_tol_k'],float(s.hour[k]),s.n,emp_w_lo) if cfg['hpwm'] else None
+        ka_off_cfg=(cfg['ka_off_scale'],float(s.hour[k])) if cfg['ka_off_scale']<1. else None
+        return s.E.act(x,T,wat,toa,toa1,s.gains([k])[0],Lo,Hi,W,s.wE[k+1],s.wG[k+1],qs,mu,s.wG[k+1]*M.own/cfg['theta'],ahead,cpwm_cfg=cpwm_cfg,hpwm_cfg=hpwm_cfg,ka_off_cfg=ka_off_cfg)
     # ---- one policy step
     def get_action(s,obs):
         s.collect(); s.known=s.k; o=np.asarray(obs,float); T=o[s.oT]; T=np.where((T>150)&(T<450),T,T*s.ts+s.tm); toa=float(o[s.oO]); wat=float(o[s.oW]); cnt=float(round(o[s.oN]))
