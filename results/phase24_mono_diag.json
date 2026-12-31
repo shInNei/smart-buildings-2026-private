@@ -1,0 +1,706 @@
+{
+  "check1": {
+    "building_holdout_0704/minneapolis_h1": {
+      "dT_sbsim": 0.8081970460091839,
+      "dT_rom_full": 1.122052344842757,
+      "dT_rom_trunc": 1.2462348476289549,
+      "step1_mae_full": 0.18950901122770272,
+      "roll6h_mae_full": 0.3062294845204881,
+      "max_err_full": 0.6783918203046255,
+      "roll6h_mae_trunc": 1.4226068734423596,
+      "max_err_trunc": 9.070451646757931,
+      "mean_q_rom_kW": 52.239285573845045,
+      "mean_q_sim_coil_kW": 361.93937022569446
+    },
+    "building_holdout_0710/phoenix_h2": {
+      "dT_sbsim": -2.589911013016149,
+      "dT_rom_full": -2.541090250757975,
+      "dT_rom_trunc": -2.7589975322903797,
+      "step1_mae_full": 0.26508256562756183,
+      "roll6h_mae_full": 0.09074550735836336,
+      "max_err_full": 1.4922886939486375,
+      "roll6h_mae_trunc": 0.6575963926613009,
+      "max_err_trunc": 8.80620021965018,
+      "mean_q_rom_kW": -277.0064344359634,
+      "mean_q_sim_coil_kW": 508.81199717881947
+    }
+  },
+  "check2": {
+    "building_holdout_0704/minneapolis_h1": {
+      "runs": [
+        {
+          "dres_mode": "full",
+          "solve_mode": "LP",
+          "n_vars": 6696,
+          "n_bin": 0,
+          "n_con": 7140,
+          "nnz": 74507,
+          "nnz_by_block": {
+            "q_hvac_def": 2160,
+            "modal_dyn": 18312,
+            "modal_A": 1128,
+            "modal_B": 17184,
+            "Tz_out": 37248,
+            "Tz_C": 17880,
+            "Tz_Dres": 19368,
+            "comfort": 2916,
+            "ahu_vav": 6576,
+            "fan": 3552,
+            "hws": 3743
+          },
+          "wall_ms": 9665.512999985367,
+          "status": 0,
+          "fun": 22.97884542742904,
+          "mip_gap": NaN,
+          "on_pct": 34.46971666964436,
+          "on_k0": 0.4420703710402638,
+          "comf_obj": 4.4899897351065965,
+          "ener_obj": 18.488855692322442,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "Presolve : Reductions: rows 6396(-744); columns 5016(-1680); elements 78083(+3576)",
+          "c_ranges": {
+            "comf": [
+              0.0024999999999999996,
+              0.3182510142651842
+            ],
+            "fan": [
+              5.566333735934215e-07,
+              1.964723370198538e-05
+            ],
+            "chill": [
+              0.0,
+              0.0
+            ],
+            "boiler": [
+              2.7058209810988433e-07,
+              1.0133653920747849e-05
+            ]
+          }
+        },
+        {
+          "dres_mode": "full",
+          "solve_mode": "MILP",
+          "n_vars": 6696,
+          "n_bin": 96,
+          "n_con": 7140,
+          "nnz": 74507,
+          "nnz_by_block": {
+            "q_hvac_def": 2160,
+            "modal_dyn": 18312,
+            "modal_A": 1128,
+            "modal_B": 17184,
+            "Tz_out": 37248,
+            "Tz_C": 17880,
+            "Tz_Dres": 19368,
+            "comfort": 2916,
+            "ahu_vav": 6576,
+            "fan": 3552,
+            "hws": 3743
+          },
+          "wall_ms": 30119.986500008963,
+          "status": 1,
+          "fun": 23.631905909496112,
+          "mip_gap": 0.02763469373032316,
+          "on_pct": 82.29166666666666,
+          "on_k0": 1.0,
+          "comf_obj": 4.3612978834995975,
+          "ener_obj": 19.270608025996516,
+          "presolve_s": 0.0,
+          "lp_s": 0.5,
+          "mip_s": 30.0,
+          "highs_summary": "Dual bound        22.9788454274 | Gap               2.76% (tolerance: 0.5%) | Timing            30.01 (total) | Nodes             0",
+          "c_ranges": {
+            "comf": [
+              0.0024999999999999996,
+              0.3182510142651842
+            ],
+            "fan": [
+              5.566333735934215e-07,
+              1.964723370198538e-05
+            ],
+            "chill": [
+              0.0,
+              0.0
+            ],
+            "boiler": [
+              2.7058209810988433e-07,
+              1.0133653920747849e-05
+            ]
+          }
+        },
+        {
+          "dres_mode": "diag",
+          "solve_mode": "LP",
+          "n_vars": 6696,
+          "n_bin": 0,
+          "n_con": 7140,
+          "nnz": 55859,
+          "nnz_by_block": {
+            "q_hvac_def": 2160,
+            "modal_dyn": 18312,
+            "modal_A": 1128,
+            "modal_B": 17184,
+            "Tz_out": 18600,
+            "Tz_C": 17880,
+            "Tz_Dres": 720,
+            "comfort": 2916,
+            "ahu_vav": 6576,
+            "fan": 3552,
+            "hws": 3743
+          },
+          "wall_ms": 6491.82940000901,
+          "status": 0,
+          "fun": 22.404105419276707,
+          "mip_gap": NaN,
+          "on_pct": 34.69976253128608,
+          "on_k0": 0.4420703710402638,
+          "comf_obj": 5.116039523355054,
+          "ener_obj": 17.288065895921655,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "Presolve : Reductions: rows 6396(-744); columns 5016(-1680); elements 59435(+3576)",
+          "c_ranges": {
+            "comf": [
+              0.0024999999999999996,
+              0.3182510142651842
+            ],
+            "fan": [
+              5.566333735934215e-07,
+              1.964723370198538e-05
+            ],
+            "chill": [
+              0.0,
+              0.0
+            ],
+            "boiler": [
+              2.7058209810988433e-07,
+              1.0133653920747849e-05
+            ]
+          }
+        },
+        {
+          "dres_mode": "diag",
+          "solve_mode": "MILP",
+          "n_vars": 6696,
+          "n_bin": 96,
+          "n_con": 7140,
+          "nnz": 55859,
+          "nnz_by_block": {
+            "q_hvac_def": 2160,
+            "modal_dyn": 18312,
+            "modal_A": 1128,
+            "modal_B": 17184,
+            "Tz_out": 18600,
+            "Tz_C": 17880,
+            "Tz_Dres": 720,
+            "comfort": 2916,
+            "ahu_vav": 6576,
+            "fan": 3552,
+            "hws": 3743
+          },
+          "wall_ms": 30123.320600017905,
+          "status": 1,
+          "fun": 25.441230477320083,
+          "mip_gap": 0.11937807256323636,
+          "on_pct": 81.25,
+          "on_k0": 1.0,
+          "comf_obj": 7.290439534870583,
+          "ener_obj": 18.1507909424495,
+          "presolve_s": 0.0,
+          "lp_s": 0.4,
+          "mip_s": 30.0,
+          "highs_summary": "Dual bound        22.4041054193 | Gap               11.94% (tolerance: 0.5%) | Timing            30.01 (total) | Nodes             0",
+          "c_ranges": {
+            "comf": [
+              0.0024999999999999996,
+              0.3182510142651842
+            ],
+            "fan": [
+              5.566333735934215e-07,
+              1.964723370198538e-05
+            ],
+            "chill": [
+              0.0,
+              0.0
+            ],
+            "boiler": [
+              2.7058209810988433e-07,
+              1.0133653920747849e-05
+            ]
+          }
+        },
+        {
+          "dres_mode": "zero",
+          "solve_mode": "LP",
+          "n_vars": 6696,
+          "n_bin": 0,
+          "n_con": 7140,
+          "nnz": 55139,
+          "nnz_by_block": {
+            "q_hvac_def": 2160,
+            "modal_dyn": 18312,
+            "modal_A": 1128,
+            "modal_B": 17184,
+            "Tz_out": 17880,
+            "Tz_C": 17880,
+            "Tz_Dres": 0,
+            "comfort": 2916,
+            "ahu_vav": 6576,
+            "fan": 3552,
+            "hws": 3743
+          },
+          "wall_ms": 87.03100000275299,
+          "status": 2,
+          "fun": NaN,
+          "mip_gap": NaN,
+          "on_pct": 0.0,
+          "on_k0": 0.0,
+          "comf_obj": 0.0,
+          "ener_obj": 0.0,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "",
+          "c_ranges": {
+            "comf": [
+              0.0024999999999999996,
+              0.3182510142651842
+            ],
+            "fan": [
+              5.566333735934215e-07,
+              1.964723370198538e-05
+            ],
+            "chill": [
+              0.0,
+              0.0
+            ],
+            "boiler": [
+              2.7058209810988433e-07,
+              1.0133653920747849e-05
+            ]
+          }
+        },
+        {
+          "dres_mode": "zero",
+          "solve_mode": "MILP",
+          "n_vars": 6696,
+          "n_bin": 96,
+          "n_con": 7140,
+          "nnz": 55139,
+          "nnz_by_block": {
+            "q_hvac_def": 2160,
+            "modal_dyn": 18312,
+            "modal_A": 1128,
+            "modal_B": 17184,
+            "Tz_out": 17880,
+            "Tz_C": 17880,
+            "Tz_Dres": 0,
+            "comfort": 2916,
+            "ahu_vav": 6576,
+            "fan": 3552,
+            "hws": 3743
+          },
+          "wall_ms": 93.46220002043992,
+          "status": 2,
+          "fun": NaN,
+          "mip_gap": NaN,
+          "on_pct": 0.0,
+          "on_k0": 0.0,
+          "comf_obj": 0.0,
+          "ener_obj": 0.0,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "Dual bound        -inf | Gap               inf | Timing            0.02 (total) | Nodes             0",
+          "c_ranges": {
+            "comf": [
+              0.0024999999999999996,
+              0.3182510142651842
+            ],
+            "fan": [
+              5.566333735934215e-07,
+              1.964723370198538e-05
+            ],
+            "chill": [
+              0.0,
+              0.0
+            ],
+            "boiler": [
+              2.7058209810988433e-07,
+              1.0133653920747849e-05
+            ]
+          }
+        }
+      ],
+      "sanity": {
+        "forced_ahu0_lp_status": 2,
+        "forced_ahu0_lp_fun": NaN,
+        "forced_ahu0_comf": 0.0,
+        "forced_ahu0_ener": 0.0,
+        "c_ranges": {
+          "comf": [
+            0.0024999999999999996,
+            0.3182510142651842
+          ],
+          "fan": [
+            5.566333735934215e-07,
+            1.964723370198538e-05
+          ],
+          "chill": [
+            0.0,
+            0.0
+          ],
+          "boiler": [
+            2.7058209810988433e-07,
+            1.0133653920747849e-05
+          ]
+        }
+      }
+    },
+    "building_holdout_0710/phoenix_h2": {
+      "runs": [
+        {
+          "dres_mode": "full",
+          "solve_mode": "LP",
+          "n_vars": 10680,
+          "n_bin": 0,
+          "n_con": 13274,
+          "nnz": 140670,
+          "nnz_by_block": {
+            "q_hvac_def": 4224,
+            "modal_dyn": 26304,
+            "modal_A": 1128,
+            "modal_B": 25176,
+            "Tz_out": 67368,
+            "Tz_C": 26280,
+            "Tz_Dres": 41088,
+            "comfort": 4254,
+            "ahu_vav": 25008,
+            "fan": 13512
+          },
+          "wall_ms": 8788.372499984689,
+          "status": 0,
+          "fun": 9.897701075908222,
+          "mip_gap": NaN,
+          "on_pct": 45.25106557024717,
+          "on_k0": 0.796564309478271,
+          "comf_obj": 0.03322460887747859,
+          "ener_obj": 9.864476467030743,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "Presolve : Reductions: rows 12218(-1056); columns 8236(-2444); elements 140670(-0)",
+          "c_ranges": {
+            "comf": [
+              0.0016,
+              0.26694230960503673
+            ],
+            "fan": [
+              4.659891653678482e-07,
+              1.6468968415989204e-05
+            ],
+            "chill": [
+              1.8485753741971646e-05,
+              0.10232878524649139
+            ],
+            "boiler": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        {
+          "dres_mode": "full",
+          "solve_mode": "MILP",
+          "n_vars": 10680,
+          "n_bin": 360,
+          "n_con": 13274,
+          "nnz": 140670,
+          "nnz_by_block": {
+            "q_hvac_def": 4224,
+            "modal_dyn": 26304,
+            "modal_A": 1128,
+            "modal_B": 25176,
+            "Tz_out": 67368,
+            "Tz_C": 26280,
+            "Tz_Dres": 41088,
+            "comfort": 4254,
+            "ahu_vav": 25008,
+            "fan": 13512
+          },
+          "wall_ms": 30480.663799971808,
+          "status": 1,
+          "fun": 139.97310260205202,
+          "mip_gap": 0.9292404411169595,
+          "on_pct": 47.5,
+          "on_k0": 0.8,
+          "comf_obj": 126.99747284403219,
+          "ener_obj": 12.975629758019835,
+          "presolve_s": 0.0,
+          "lp_s": 0.6,
+          "mip_s": 30.3,
+          "highs_summary": "Dual bound        9.90443499561 | Gap               92.92% (tolerance: 0.5%) | Timing            30.31 (total) | Nodes             0",
+          "c_ranges": {
+            "comf": [
+              0.0016,
+              0.26694230960503673
+            ],
+            "fan": [
+              4.659891653678482e-07,
+              1.6468968415989204e-05
+            ],
+            "chill": [
+              1.8485753741971646e-05,
+              0.10232878524649139
+            ],
+            "boiler": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        {
+          "dres_mode": "diag",
+          "solve_mode": "LP",
+          "n_vars": 10680,
+          "n_bin": 0,
+          "n_con": 13274,
+          "nnz": 100638,
+          "nnz_by_block": {
+            "q_hvac_def": 4224,
+            "modal_dyn": 26304,
+            "modal_A": 1128,
+            "modal_B": 25176,
+            "Tz_out": 27336,
+            "Tz_C": 26280,
+            "Tz_Dres": 1056,
+            "comfort": 4254,
+            "ahu_vav": 25008,
+            "fan": 13512
+          },
+          "wall_ms": 3340.3211000259034,
+          "status": 0,
+          "fun": 8.507786675808998,
+          "mip_gap": NaN,
+          "on_pct": 38.13964148836879,
+          "on_k0": 0.5897686746340882,
+          "comf_obj": 0.036893033114500096,
+          "ener_obj": 8.470893642694497,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "Presolve : Reductions: rows 12218(-1056); columns 8236(-2444); elements 100638(-0)",
+          "c_ranges": {
+            "comf": [
+              0.0016,
+              0.26694230960503673
+            ],
+            "fan": [
+              4.659891653678482e-07,
+              1.6468968415989204e-05
+            ],
+            "chill": [
+              1.8485753741971646e-05,
+              0.10232878524649139
+            ],
+            "boiler": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        {
+          "dres_mode": "diag",
+          "solve_mode": "MILP",
+          "n_vars": 10680,
+          "n_bin": 360,
+          "n_con": 13274,
+          "nnz": 100638,
+          "nnz_by_block": {
+            "q_hvac_def": 4224,
+            "modal_dyn": 26304,
+            "modal_A": 1128,
+            "modal_B": 25176,
+            "Tz_out": 27336,
+            "Tz_C": 26280,
+            "Tz_Dres": 1056,
+            "comfort": 4254,
+            "ahu_vav": 25008,
+            "fan": 13512
+          },
+          "wall_ms": 30710.103499994148,
+          "status": 1,
+          "fun": 227.06871722408468,
+          "mip_gap": 0.9624295166861246,
+          "on_pct": 31.666666666666664,
+          "on_k0": 0.4,
+          "comf_obj": 215.01660297265306,
+          "ener_obj": 12.052114251431618,
+          "presolve_s": 0.0,
+          "lp_s": 0.4,
+          "mip_s": 30.6,
+          "highs_summary": "Dual bound        8.53108145157 | Gap               96.24% (tolerance: 0.5%) | Timing            30.58 (total) | Nodes             0",
+          "c_ranges": {
+            "comf": [
+              0.0016,
+              0.26694230960503673
+            ],
+            "fan": [
+              4.659891653678482e-07,
+              1.6468968415989204e-05
+            ],
+            "chill": [
+              1.8485753741971646e-05,
+              0.10232878524649139
+            ],
+            "boiler": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        {
+          "dres_mode": "zero",
+          "solve_mode": "LP",
+          "n_vars": 10680,
+          "n_bin": 0,
+          "n_con": 13274,
+          "nnz": 99582,
+          "nnz_by_block": {
+            "q_hvac_def": 4224,
+            "modal_dyn": 26304,
+            "modal_A": 1128,
+            "modal_B": 25176,
+            "Tz_out": 26280,
+            "Tz_C": 26280,
+            "Tz_Dres": 0,
+            "comfort": 4254,
+            "ahu_vav": 25008,
+            "fan": 13512
+          },
+          "wall_ms": 14335.902100021485,
+          "status": 2,
+          "fun": NaN,
+          "mip_gap": NaN,
+          "on_pct": 0.0,
+          "on_k0": 0.0,
+          "comf_obj": 0.0,
+          "ener_obj": 0.0,
+          "presolve_s": 0.0,
+          "lp_s": 0.0,
+          "mip_s": 0.0,
+          "highs_summary": "Presolve : Reductions: rows 12218(-1056); columns 8236(-2444); elements 99582(-0)",
+          "c_ranges": {
+            "comf": [
+              0.0016,
+              0.26694230960503673
+            ],
+            "fan": [
+              4.659891653678482e-07,
+              1.6468968415989204e-05
+            ],
+            "chill": [
+              1.8485753741971646e-05,
+              0.10232878524649139
+            ],
+            "boiler": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        {
+          "dres_mode": "zero",
+          "solve_mode": "MILP",
+          "n_vars": 10680,
+          "n_bin": 360,
+          "n_con": 13274,
+          "nnz": 99582,
+          "nnz_by_block": {
+            "q_hvac_def": 4224,
+            "modal_dyn": 26304,
+            "modal_A": 1128,
+            "modal_B": 25176,
+            "Tz_out": 26280,
+            "Tz_C": 26280,
+            "Tz_Dres": 0,
+            "comfort": 4254,
+            "ahu_vav": 25008,
+            "fan": 13512
+          },
+          "wall_ms": 3734.9314999883063,
+          "status": 2,
+          "fun": NaN,
+          "mip_gap": NaN,
+          "on_pct": 0.0,
+          "on_k0": 0.0,
+          "comf_obj": 0.0,
+          "ener_obj": 0.0,
+          "presolve_s": 0.0,
+          "lp_s": 0.4,
+          "mip_s": 3.6,
+          "highs_summary": "Dual bound        inf | Gap               inf | Timing            3.61 (total) | Nodes             1",
+          "c_ranges": {
+            "comf": [
+              0.0016,
+              0.26694230960503673
+            ],
+            "fan": [
+              4.659891653678482e-07,
+              1.6468968415989204e-05
+            ],
+            "chill": [
+              1.8485753741971646e-05,
+              0.10232878524649139
+            ],
+            "boiler": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "sanity": {
+        "forced_ahu0_lp_status": 1,
+        "forced_ahu0_lp_fun": NaN,
+        "forced_ahu0_comf": 0.0,
+        "forced_ahu0_ener": 0.0,
+        "c_ranges": {
+          "comf": [
+            0.0016,
+            0.26694230960503673
+          ],
+          "fan": [
+            4.659891653678482e-07,
+            1.6468968415989204e-05
+          ],
+          "chill": [
+            1.8485753741971646e-05,
+            0.10232878524649139
+          ],
+          "boiler": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    }
+  },
+  "check3": {
+    "building_holdout_0704/minneapolis_h1": {
+      "skipped": true,
+      "sign_ok": true,
+      "mae_ok": true,
+      "n_qual": 0
+    },
+    "building_holdout_0710/phoenix_h2": {
+      "skipped": true,
+      "sign_ok": true,
+      "mae_ok": true,
+      "n_qual": 0
+    }
+  }
+}
