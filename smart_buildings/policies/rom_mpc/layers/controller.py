@@ -23,7 +23,8 @@ CFG=dict(background=True,                                                       
          holiday_monday=.12,holiday_other=.022,holiday_odds=5.,                         # share of holidays among Mondays and other weekdays; odds from which on an empty building is given up for the day
          fix_rebuild=False,fix_bias=False,fix_air=False,fix_band=False,fix_gas=False,
          empty_w_morn=1.,open_shift_h=0.,
-         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.)
+         recourse=False,rec_lag=2.,rec_beta=1.,rec_blend=0.,
+         blk_mode='default',dep_rec='none',hol_we_fix=False)
 def _nat(t): return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)',str(t))]
 def reheat_limit(water,air):
     """net heat (W) one zone can get through its coil with air of temperature `air` in front of it; the supply air is never warmer than TD.
@@ -161,6 +162,17 @@ class Controller:
         W_hi=np.where(emp_mask,(1.-blend)*(W_unloc+w_lin_c)+blend*W_v5,W_v5)
         Wq_lo=np.where(emp_mask,(1.-blend)*wq_h,0.)
         Wq_hi=np.where(emp_mask,(1.-blend)*wq_c,0.)
+        dep=s.cfg['dep_rec']
+        if dep!='none':
+            # Two-stage stopping-time discount on currently occupied zones during afternoon [13:00, 19:00),
+            # strictly for future steps beyond a short commit lag (immediate step k+1 is untouched).
+            gamma,tlag=dict(hazard_c=(.25,1),hazard_a=(.5,2),hazard_b=(1.,2))[dep]
+            aft_work=s.work[ts_a]&(s.hour[ts_a]>=13.)&(s.hour[ts_a]<19.)
+            occ_aft=aft_work[:,None]&(n_cur>.5)&seen[:,None]
+            d_fut=np.maximum(ts_a-(s.known+1+tlag),0)
+            p_stay=1.-np.power(1.-q**d_fut[:,None],np.maximum(n_cur,1.))
+            disc=np.where(occ_aft&(d_fut[:,None]>0),np.power(np.maximum(p_stay,1e-6),gamma),1.)
+            W_lo=W_lo*disc; W_hi=W_hi*disc
         return Lo,Hi,W_lo,W_hi,Wq_lo,Wq_hi
     def forecast(s,ts):
         """outdoor temperature at the steps ts: what the same clock hours did over the last ten days of this episode, with a plain day-night wave of 4 K as one more day.
@@ -176,7 +188,13 @@ class Controller:
     def replan(s,x,toa,wat,k):
         """plan from the start of step k with zone state x; k is the present step, or the next one when the plan is made in the background"""
         M=s.M; cfg=s.cfg; nz=s.nz; na=s.na; t=[k]; f32=lambda a:np.ascontiguousarray(a,dtype=np.float32); old=s.plan; s.plan=None; s.pk=k; s.planned_ver=s.ver
-        while t[-1]<k+cfg['horizon']: o=t[-1]-k; z=1 if o<6 else 3 if o<36 else 6 if o<84 else 12 if o<144 else 24; t.append(((t[-1]+s.first)//z+1)*z-s.first)      # blocks follow the clock and grow with the distance
+        bm=cfg['blk_mode']
+        while t[-1]<k+cfg['horizon']:
+            o=t[-1]-k
+            if bm=='med': z=1 if o<24 else 3 if o<72 else 6 if o<144 else 12 if o<288 else 24
+            elif bm=='fine': z=1 if o<36 else 3 if o<108 else 6 if o<216 else 12
+            else: z=1 if o<6 else 3 if o<36 else 6 if o<84 else 12 if o<144 else 24
+            t.append(((t[-1]+s.first)//z+1)*z-s.first)      # blocks follow the clock and grow with the distance
         t=np.array(t); i=np.arange(k+1,t[-1]); c=s.office; t=np.union1d(t,i[(c[i]&~c[i+1])|(c[i]&~c[i-1])]); n=np.diff(t); b=n.astype(float); J=len(b); step=np.arange(k,t[-1]); mean=lambda a:(np.add.reduceat(a,t[:-1]-k,0).T/b).T
         if cfg['recourse']:
             Lo,Hi,w_lo,w_hi,wq_lo,wq_hi=s.band_recourse(step+1)
@@ -260,11 +278,15 @@ class Controller:
         air cool by several degrees and costs about 4.5 steps of normal running (measured), a correct one saves every further step. One arrival cancels it"""
         if k==0: return
         s.zero=s.zero+1 if s.work[k-1] and 6<=s.hour[k-1]<13 and cnt==0 else 0; i=max(k-int(round(s.hour[k]*12)),0)
-        if empty: s.work[k:i+288]=False; s.zero=0; (s._refresh_weights() if s.cfg['fix_gas'] else None); return
-        if cnt>0 and s.dow[k]<5 and not s.work[k]: s.work[i:i+288]=True; (s._refresh_weights() if s.cfg['fix_gas'] else None)
+        def _ref_we():
+            if s.cfg['fix_gas']: s._refresh_weights()
+            elif s.cfg['hol_we_fix']:
+                s.wE,s.wG=weights(s.hour+1e-6,s.work,s.na); e=s.cfg['steps']; s.wE[e+1:]*=1e-3; s.wG[e+1:]*=1e-3
+        if empty: s.work[k:i+288]=False; s.zero=0; _ref_we(); return
+        if cnt>0 and s.dow[k]<5 and not s.work[k]: s.work[i:i+288]=True; _ref_we()
         if s.zero:
             p=s.cfg['holiday_monday'] if s.dow[k]==0 else s.cfg['holiday_other']; people=s.nz*s.F.perz
-            if p/(1-p)*math.exp(min(s.zero*people/36.,50.))>s.cfg['holiday_odds']: s.work[k:i+288]=False; s.zero=0; (s._refresh_weights() if s.cfg['fix_gas'] else None)
+            if p/(1-p)*math.exp(min(s.zero*people/36.,50.))>s.cfg['holiday_odds']: s.work[k:i+288]=False; s.zero=0; _ref_we()
     def encode(s,A):
         c=np.zeros(s.nc); d=np.zeros(s.nd,np.int32); c[s.ti]=(A['sat']-285)/10-1; c[s.pi]=A['pr']/1000-1; c[s.ri]=2*A['rec']-1; c[s.wi]=(A['tws']-310)/20-1; c[s.dpi]=A['dp']/10-1; c[s.di]=2*A['dam']-1; c[s.vi]=2*A['val']-1
         if not np.isfinite(c).all(): raise ValueError('non-finite action')

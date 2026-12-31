@@ -1,0 +1,198 @@
+{
+  "anchors": {
+    "building_holdout_0704/minneapolis_h1": {
+      "score": 0.037606535425809134,
+      "C": 0.0006273981559900143,
+      "E": 0.010513530714457084,
+      "G": 0.026465606555362033,
+      "aft_13_19": 0.0054662496986934836
+    },
+    "building_holdout_0710/phoenix_h2": {
+      "score": 0.02153580892697895,
+      "C": 1.8856149213781505e-05,
+      "E": 0.01750254169462106,
+      "G": 0.0040144110831441095,
+      "aft_13_19": 0.006871045039921295
+    },
+    "building_holdout_0704/denver_h2": {
+      "score": 0.006878289257589882,
+      "C": 2.965119249040451e-05,
+      "E": 0.001978271844688789,
+      "G": 0.004870366220410688,
+      "aft_13_19": 0.00033261839959210904
+    }
+  },
+  "results": {
+    "building_holdout_0704/minneapolis_h1__blk_med": {
+      "sc_id": "building_holdout_0704/minneapolis_h1",
+      "name": "blk_med",
+      "overrides": {
+        "blk_mode": "med"
+      },
+      "score": 0.037607160065387564,
+      "C": 0.0006228194550540315,
+      "E": 0.010509646371279227,
+      "G": 0.026474694239054308,
+      "aft_13_19": 0.005468609568886158,
+      "steady_ms": 5.907625233650583,
+      "proj_30ep_h": 1.925349016822842,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 500.35893380001653
+    },
+    "building_holdout_0710/phoenix_h2__blk_med": {
+      "sc_id": "building_holdout_0710/phoenix_h2",
+      "name": "blk_med",
+      "overrides": {
+        "blk_mode": "med"
+      },
+      "score": 0.021550541079622235,
+      "C": 1.7989297044645524e-05,
+      "E": 0.01751578229476301,
+      "G": 0.004016769487814581,
+      "aft_13_19": 0.006863759550488724,
+      "steady_ms": 11.444202915265743,
+      "proj_30ep_h": 2.323982609899134,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 551.7936028999975
+    },
+    "building_holdout_0704/minneapolis_h1__blk_fine": {
+      "sc_id": "building_holdout_0704/minneapolis_h1",
+      "name": "blk_fine",
+      "overrides": {
+        "blk_mode": "fine"
+      },
+      "score": 0.03761677905744033,
+      "C": 0.0006193394526935777,
+      "E": 0.010509698848529399,
+      "G": 0.026487740756217355,
+      "aft_13_19": 0.005491934527347259,
+      "steady_ms": 12.147925058353989,
+      "proj_30ep_h": 2.374650604201487,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 518.9390612000134
+    },
+    "building_holdout_0710/phoenix_h2__dep_hazard_c": {
+      "sc_id": "building_holdout_0710/phoenix_h2",
+      "name": "dep_hazard_c",
+      "overrides": {
+        "dep_rec": "hazard_c"
+      },
+      "score": 0.021539960568339515,
+      "C": 1.923327998026096e-05,
+      "E": 0.01750556316791269,
+      "G": 0.004015164120446567,
+      "aft_13_19": 0.006873492329668056,
+      "steady_ms": 11.27121905625406,
+      "proj_30ep_h": 2.3115277720502925,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 628.3782682999736
+    },
+    "building_holdout_0710/phoenix_h2__dep_hazard_a": {
+      "sc_id": "building_holdout_0710/phoenix_h2",
+      "name": "dep_hazard_a",
+      "overrides": {
+        "dep_rec": "hazard_a"
+      },
+      "score": 0.021540294485818352,
+      "C": 1.900663534527179e-05,
+      "E": 0.017506038747870722,
+      "G": 0.004015249102602362,
+      "aft_13_19": 0.006873658076707715,
+      "steady_ms": 11.14417453448311,
+      "proj_30ep_h": 2.3023805664827837,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 627.2668229999836
+    },
+    "building_holdout_0704/minneapolis_h1__dep_hazard_a": {
+      "sc_id": "building_holdout_0704/minneapolis_h1",
+      "name": "dep_hazard_a",
+      "overrides": {
+        "dep_rec": "hazard_a"
+      },
+      "score": 0.03760208393668053,
+      "C": 0.0006305224785408995,
+      "E": 0.010511822649385745,
+      "G": 0.02645973880875389,
+      "aft_13_19": 0.005447832098580278,
+      "steady_ms": 6.29094825085526,
+      "proj_30ep_h": 1.9529482740615787,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 573.6363248000271
+    },
+    "building_holdout_0710/phoenix_h2__dep_hazard_b": {
+      "sc_id": "building_holdout_0710/phoenix_h2",
+      "name": "dep_hazard_b",
+      "overrides": {
+        "dep_rec": "hazard_b"
+      },
+      "score": 0.02153736472669381,
+      "C": 1.838490076398291e-05,
+      "E": 0.017504219475956144,
+      "G": 0.004014760349973679,
+      "aft_13_19": 0.006872450689562338,
+      "steady_ms": 10.663254311949228,
+      "proj_30ep_h": 2.2677543104603446,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 601.913725099992
+    },
+    "building_holdout_0704/minneapolis_h1__dep_hazard_b": {
+      "sc_id": "building_holdout_0704/minneapolis_h1",
+      "name": "dep_hazard_b",
+      "overrides": {
+        "dep_rec": "hazard_b"
+      },
+      "score": 0.03761740912034219,
+      "C": 0.0006305378824856612,
+      "E": 0.010514652682835843,
+      "G": 0.02647221855502069,
+      "aft_13_19": 0.00549183901427903,
+      "steady_ms": 6.067535955779632,
+      "proj_30ep_h": 1.9368625888161337,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 561.4540677000186
+    },
+    "building_holdout_0704/denver_h2__hol_we_fix": {
+      "sc_id": "building_holdout_0704/denver_h2",
+      "name": "hol_we_fix",
+      "overrides": {
+        "hol_we_fix": true
+      },
+      "score": 0.0068779134235453995,
+      "C": 2.9583727854611446e-05,
+      "E": 0.001978043338612116,
+      "G": 0.004870286357078672,
+      "aft_13_19": 0.00033253914911757665,
+      "steady_ms": 5.96803916100736,
+      "proj_30ep_h": 1.92969881959253,
+      "budget_cap_hit_pct": 0.0,
+      "fail": 0,
+      "nan": 0,
+      "oob": 0,
+      "wall_s": 589.3315715999925
+    }
+  }
+}
